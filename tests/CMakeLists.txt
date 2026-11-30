@@ -131,6 +131,7 @@ add_executable(hali_tests
   src/pom_test.cpp
   src/security_scan_test.cpp
   src/file_ext_test.cpp
+  src/model_scan_test.cpp
   src/main.cpp
 )
 

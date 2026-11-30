@@ -14,7 +14,10 @@
 #include <array>
 
 namespace sha1 {
+
+  // One-shot: hash an entire buffer.
   std::array<uint8_t, 20> hash(const std::string &input);
+
 }
 
 #endif

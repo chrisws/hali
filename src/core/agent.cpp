@@ -28,6 +28,7 @@
 #include "ui/audio.h"
 #include "config.h"
 #include "tools/file.h"
+#include "tools/model_scan.h"
 #include "ui/icon.h"
 #include "engine/engine.h"
 #include "engine/engine_factory.h"
@@ -95,6 +96,35 @@ bool Agent::setup_model() {
   load.suffix_enabled = cfg_.suffix_enabled_;
   load.suffix_ngram = cfg_.suffix_ngram_;
   load.suffix_max_draft = cfg_.suffix_max_draft_;
+
+  // Pre-load security scan of the GGUF file.
+  auto scan_result = model_scan::scan(cfg_.model_path_);
+  model_scan::write_report(cfg_.sandbox_, scan_result);
+  if (scan_result.verdict != model_scan::Verdict::CLEAN) {
+    // Report findings in the chat.
+    tui_.append_line(ICON_ERR + " \u26a0 Model scan: " +
+                     std::string(model_scan::verdict_str(scan_result.verdict)) +
+                     " \u2014 " + std::to_string(scan_result.findings.size()) + " finding(s)");
+    for (const auto &f : scan_result.findings) {
+      tui_.append_line(ICON_ERR + " [" + f.severity + "] " + f.category + ": " + f.description);
+    }
+    tui_.redraw_all();
+
+    // Show a popup clearly stating issues were found and warn about continuing.
+    tui_.dismiss_modal_popup();
+    std::string msg = "\u26a0 Model scan found issues: " +
+                      std::string(model_scan::verdict_str(scan_result.verdict)) + "\n\n";
+    for (const auto &f : scan_result.findings) {
+      msg += "  [" + f.severity + "] " + f.category + ": " + f.description + "\n";
+    }
+    msg += "\nContinue loading this model?";
+    if (!tui_.confirm_dialog(msg)) {
+      tui_.append_line(ICON_ERR + "Model load cancelled by user.");
+      tui_.redraw_all();
+      return false;
+    }
+    tui_.show_loading_modal_popup(model_name);
+  }
 
   if (!engine_->load_model(load)) {
     tui_.dismiss_modal_popup();

@@ -80,6 +80,7 @@ void line_edit_test();
 void run_pom_tests();
 void security_scan_test();
 void file_ext_test();
+void model_scan_test();
 
 int main() {
   log_open_console();
@@ -122,6 +123,7 @@ int main() {
   run_htp_test("pom", run_pom_tests);
   run_htp_test("security_scan", security_scan_test);
   run_htp_test("file_ext", file_ext_test);
+  run_htp_test("model_scan", model_scan_test);
 
   return g_failures ? 1 : 0;
 }

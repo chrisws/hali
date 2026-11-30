@@ -267,12 +267,6 @@ static void slash_session(const std::string &rest, HaliConfig &cfg, Tui &tui) {
   tui.redraw_all();
 }
 
-
-
-
-
-
-
 //
 // /skill [name] [kickoff] – load a skill into the conversation
 //
@@ -306,10 +300,6 @@ static void slash_skill(const std::string &rest_in, HaliConfig &,
   tui.append_line(ICON_SYS + "Loaded skill: " + name);
   tui.redraw_all();
 }
-
-
-
-
 
 //
 // /tool [TOOL:NAME [arg1 [arg2]]] – invoke a tool or list available tools
@@ -346,8 +336,6 @@ static void slash_tool(const std::string &rest, Agent &agent, Tui &tui) {
   tui.append_line(ICON_TOOL + result);
   tui.redraw_all();
 }
-
-
 
 //
 // /index [name|remove <name>|create|load|unload <name>|list|help]
@@ -522,8 +510,10 @@ static void slash_logcat(const std::string &rest, HaliConfig &cfg, Agent &agent,
     tui.append_line(ICON_SYS + "No package found – using date-only crash filter.");
   }
 
-  // Build the logcat command (crash-focused: AndroidRuntime errors, suppress all else)
-  // Append today's date (YYYYMMDD) to filter out stale logs from prior runs
+  // Build the logcat command (crash-focused, suppress all else)
+  // Use the discovered package as a tag filter when available,
+  // otherwise fall back to AndroidRuntime:E for crash-only output.
+  // Append today's date (YYYYMMDD) to filter out stale logs from prior runs.
   char date_buf[16] = {};
   {
     std::time_t now = std::time(nullptr);
@@ -531,8 +521,8 @@ static void slash_logcat(const std::string &rest, HaliConfig &cfg, Agent &agent,
     localtime_r(&now, &tm_buf);
     std::strftime(date_buf, sizeof(date_buf), "%Y%m%d", &tm_buf);
   }
-  std::string cmd = adb + " logcat -d -t " + std::to_string(lines) +
-                     " AndroidRuntime:E *:S " + date_buf;
+  std::string filter = pkg.empty() ? "AndroidRuntime:E" : pkg + ":E";
+  std::string cmd = adb + " logcat -d " + filter + " *:S " + date_buf;
 
   log_write(LEVEL_INFO, "logcat", "exec: %s", cmd.c_str());
 
@@ -767,7 +757,7 @@ const std::vector<SlashCommand> &slash_commands() {
     {"/revoke",       "<name>",        "remove an approved RUN command", "Access"},
     {"/audit",    "[path]",            "scan codebase for model-hostility issues", "Audit"},
     {"/lint",     "",                  "list source files and run clang-tidy", "Audit"},
-    {"/security-audit", "",            "mark sandbox as security-audited", "Audit"},
+    {"/security-audit", "[--mark-only]", "security scan + mark sandbox as audited", "Audit"},
     {"/skill",    "[name] [kickoff]",  "load a skill into the conversation", "Tools"},
     {"/task",     "[name]",            "direct agent behavior (web, music, audio, knowledge)", "Tools"},
     {"/tool",     "[TOOL:NAME [args]]","invoke a tool (no args lists all tools)", "Tools"},

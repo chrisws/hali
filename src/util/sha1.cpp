@@ -13,25 +13,8 @@
 
 #include "sha1.h"
 
-struct Context {
-  uint32_t h[5];
-  uint8_t  buffer[64];
-  uint64_t total_bytes;
-  size_t   buffer_len;
-};
-
 static inline uint32_t rotl(uint32_t v, int n) {
   return (v << n) | (v >> (32 - n));
-}
-
-static void init(Context &ctx) {
-  ctx.h[0] = 0x67452301u;
-  ctx.h[1] = 0xEFCDAB89u;
-  ctx.h[2] = 0x98BADCFEu;
-  ctx.h[3] = 0x10325476u;
-  ctx.h[4] = 0xC3D2E1F0u;
-  ctx.total_bytes = 0;
-  ctx.buffer_len  = 0;
 }
 
 static void process_block(const uint8_t *block, uint32_t h[5]) {
@@ -58,52 +41,48 @@ static void process_block(const uint8_t *block, uint32_t h[5]) {
   h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e;
 }
 
-static void update(Context &ctx, const uint8_t *data, size_t len) {
-  ctx.total_bytes += len;
-  while (len > 0) {
-    size_t space = 64 - ctx.buffer_len;
-    size_t copy  = (len < space) ? len : space;
-    std::memcpy(ctx.buffer + ctx.buffer_len, data, copy);
-    ctx.buffer_len += copy;
-    data           += copy;
-    len            -= copy;
-    if (ctx.buffer_len == 64) {
-      process_block(ctx.buffer, ctx.h);
-      ctx.buffer_len = 0;
-    }
-  }
-}
-
-static void final(Context &ctx, uint8_t digest[20]) {
-  // Append padding: 0x80, then zeros, then 64-bit big-endian bit length.
-  uint64_t bit_len = ctx.total_bytes * 8;
-  uint8_t  pad     = 0x80;
-  update(ctx, &pad, 1);
-  uint8_t zero = 0;
-  while (ctx.buffer_len != 56) {
-    update(ctx, &zero, 1);
-  }
-  uint8_t len_bytes[8];
-  for (int i = 0; i < 8; ++i) {
-    len_bytes[i] = uint8_t((bit_len >> (8 * (7 - i))) & 0xFF);
-  }
-  update(ctx, len_bytes, 8);
-
-  for (int i = 0; i < 5; ++i) {
-    digest[i * 4]     = uint8_t((ctx.h[i] >> 24) & 0xFF);
-    digest[i * 4 + 1] = uint8_t((ctx.h[i] >> 16) & 0xFF);
-    digest[i * 4 + 2] = uint8_t((ctx.h[i] >> 8)  & 0xFF);
-    digest[i * 4 + 3] = uint8_t(ctx.h[i] & 0xFF);
-  }
-}
-
 namespace sha1 {
+
   std::array<uint8_t, 20> hash(const std::string &input) {
-    Context ctx;
-    init(ctx);
-    update(ctx, reinterpret_cast<const uint8_t *>(input.data()), input.size());
+    uint32_t h[5] = {
+      0x67452301u, 0xEFCDAB89u, 0x98BADCFEu,
+      0x10325476u, 0xC3D2E1F0u
+    };
+
+    // Process full 64-byte blocks
+    size_t full_blocks = input.size() / 64;
+    for (size_t i = 0; i < full_blocks; ++i) {
+      process_block(reinterpret_cast<const uint8_t *>(input.data()) + i * 64, h);
+    }
+
+    // Handle remaining bytes with padding
+    size_t remaining = input.size() % 64;
+    uint8_t tail[128] = {0};
+    std::memcpy(tail,
+                reinterpret_cast<const uint8_t *>(input.data()) + full_blocks * 64,
+                remaining);
+    tail[remaining] = 0x80;
+
+    // If remaining + 1 > 56, we need an extra block
+    size_t pad_len = (remaining < 56) ? 56 : 120;
+    uint64_t bit_len = static_cast<uint64_t>(input.size()) * 8;
+    for (int i = 0; i < 8; ++i) {
+      tail[pad_len - 1 + i] = uint8_t((bit_len >> (8 * (7 - i))) & 0xFF);
+    }
+
+    process_block(tail, h);
+    if (pad_len == 120) {
+      process_block(tail + 64, h);
+    }
+
     std::array<uint8_t, 20> digest{};
-    final(ctx, digest.data());
+    for (int i = 0; i < 5; ++i) {
+      digest[i * 4]     = uint8_t((h[i] >> 24) & 0xFF);
+      digest[i * 4 + 1] = uint8_t((h[i] >> 16) & 0xFF);
+      digest[i * 4 + 2] = uint8_t((h[i] >> 8)  & 0xFF);
+      digest[i * 4 + 3] = uint8_t(h[i] & 0xFF);
+    }
     return digest;
   }
+
 }

@@ -1,0 +1,65 @@
+// This file is part of Hali
+//
+// Copyright(C) 2026 Chris Warren-Smith.
+//
+// This program is distributed under the terms of the GPL v2.0
+// Download the GNU Public License (GPL) from www.gnu.org
+//
+
+#ifndef MODEL_SCAN_H
+#define MODEL_SCAN_H
+
+#include <string>
+#include <vector>
+
+namespace model_scan {
+
+enum class Verdict {
+  CLEAN,
+  SUSPICIOUS,
+  MALICIOUS,
+  ERROR,
+};
+
+struct Finding {
+  std::string severity;   // "CRITICAL" | "HIGH" | "MEDIUM" | "INFO"
+  std::string category;   // e.g. "eof_overlay", "slack_bytes", "template_directive"
+  std::string description;
+};
+
+struct ScanResult {
+  std::string model_path;
+  std::string scanned_at;
+  Verdict     verdict = Verdict::CLEAN;
+  int         gguf_version = 0;
+  int64_t     n_tensors = 0;
+  int64_t     n_kv = 0;
+  int64_t     file_size = 0;
+  int64_t     expected_eof = 0;
+  int64_t     overlay_bytes = 0;
+  double      overlay_entropy = 0.0;
+  int64_t     slack_nonzero = 0;
+  std::vector<Finding> findings;
+};
+
+//
+// Scan a GGUF model file without loading it into a llama context.
+// Uses gguf_init_from_file to parse the header, then inspects
+// trailing bytes, alignment slack, and the chat template.
+//
+ScanResult scan(const std::string &model_path);
+
+//
+// Write the latest scan report to <sandbox>/.hali/model_scan_report.json.
+// Overwrites on each call — no accumulation, no authentication.
+//
+bool write_report(const std::string &sandbox, const ScanResult &result);
+
+//
+// Human-readable verdict string.
+//
+const char *verdict_str(Verdict v);
+
+} // namespace model_scan
+
+#endif

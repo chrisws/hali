@@ -173,7 +173,7 @@ int main(int argc, char **argv) {
   tui.set_mode_str(cfg.mode_string());
   // Load persisted input history so up-arrow works across sessions.
   tui.history_load(history_path(cfg.sandbox_));
-  ui::welcome(tui, cfg.sandbox_);
+  ui::welcome(tui, cfg);
 
   // ── Init WebDev ───────────────────────────────────────────────────
   if (cfg.web_enabled_) {

@@ -570,6 +570,18 @@ static const SecPattern SEC_PATTERNS[] = {
 
 void slash_security_audit(const std::string &rest, HaliConfig &cfg,
                           Tui &tui, Agent &agent) {
+  // --mark-only: skip the scan, just mark the sandbox as audited
+  if (rest.find("--mark-only") != std::string::npos) {
+    if (sec_audit::mark_audited(cfg.sandbox_)) {
+      tui.append_line(ICON_SYS + "Sandbox marked as security-audited (no scan performed).");
+    } else {
+      tui.append_line(ICON_ERR + "Failed to write audit marker.");
+    }
+    tui.append_line(ICON_SYS + sec_audit::status_message(cfg.sandbox_));
+    tui.redraw_all();
+    return;
+  }
+
   if (sec_audit::is_audited(cfg.sandbox_)) {
     tui.append_line(ICON_SYS + "Note: sandbox was previously marked as security-audited. Re-running…");
   }

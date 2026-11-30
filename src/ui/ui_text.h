@@ -19,7 +19,7 @@ namespace ui {
   void settings(Tui &tui, HaliConfig &cfg);
   void usage();
   void no_model(Tui &tui);
-  void welcome(Tui &tui, const std::string &sandbox);
+  void welcome(Tui &tui, const HaliConfig &cfg);
   std::string about_info();
 }
 

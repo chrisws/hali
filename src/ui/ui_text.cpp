@@ -270,20 +270,21 @@ void usage() {
 //
 // Welcome banner  — colourful multi-line ASCII logo
 //
-void welcome(Tui &tui, const std::string &sandbox) {
+void welcome(Tui &tui, const HaliConfig &cfg) {
   tui.append_line("[logo_5]  ───── W E L C O M E  T O  H · A · L · I ────────");  
   tui.append_line("[logo_0]     ▄▅▆░██▄▅   ▄▅▆░██▄▅   ▄▅▆█░█░█▆▅▄   ▅▆░██▄▅  ");
   tui.append_line("[logo_1]        ▄▅█ ◉ █▄ ▄▅█ ◉ █▄  ▄▅█ ◕ ◕ █▄   ▄▅█ ◉ █▄  ");
   tui.append_line("[logo_2]      ▄▅░██░██▄▅ ▄▅░██░██▄▅ ▄▅░██░██▄▅ ▄▅░██░██▄▅ ");
   tui.append_line("[logo_3]      ▀▄█░█▓▄   ▀▄█░█▓▄      ▀▄█ ░█▓▄    ▓▓▓      ");
   tui.append_line("[logo_5]  ─────────── agentic LLM shell v1.0 ──────────────");
-  tui.append_line(ICON_SYS + " Sandbox : " + sandbox);
-  if (!sec_audit::is_audited(sandbox)) {
+  tui.append_line(ICON_SYS + " Sandbox : " + cfg.sandbox_);
+  if (!sec_audit::is_audited(cfg.sandbox_)) {
     tui.append_line("[warn]  ⚠ Sandbox has NOT been security audited.");
     tui.append_line("[warn]    Untrusted files may contain prompt-injection attacks.");
     tui.append_line("[warn]    Run /skill security-audit to perform an audit,");
     tui.append_line("[warn]    then /security-audit to mark the sandbox as safe.");
   }
+
   tui.append_line(ICON_SYS + " /help for commands, exit to quit");
   tui.append_line("");
   tui.redraw_all();
