@@ -279,10 +279,10 @@ void welcome(Tui &tui, const HaliConfig &cfg) {
   tui.append_line("[logo_5]  ─────────── agentic LLM shell v1.0 ──────────────");
   tui.append_line(ICON_SYS + " Sandbox : " + cfg.sandbox_);
   if (!sec_audit::is_audited(cfg.sandbox_)) {
-    tui.append_line("[warn]  ⚠ Sandbox has NOT been security audited.");
-    tui.append_line("[warn]    Untrusted files may contain prompt-injection attacks.");
-    tui.append_line("[warn]    Run /skill security-audit to perform an audit,");
-    tui.append_line("[warn]    then /security-audit to mark the sandbox as safe.");
+    tui.append_line(ICON_ERR + "  ⚠ Sandbox has NOT been security audited.");
+    tui.append_line(ICON_ERR + "     Untrusted files may contain prompt-injection attacks.");
+    tui.append_line(ICON_ERR + "     Run /skill security-audit to perform an audit,");
+    tui.append_line(ICON_ERR + "     then /security-audit to mark the sandbox as safe.");
   }
 
   tui.append_line(ICON_SYS + " /help for commands, exit to quit");

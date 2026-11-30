@@ -67,7 +67,7 @@ namespace sha1 {
     size_t pad_len = (remaining < 56) ? 56 : 120;
     uint64_t bit_len = static_cast<uint64_t>(input.size()) * 8;
     for (int i = 0; i < 8; ++i) {
-      tail[pad_len - 1 + i] = uint8_t((bit_len >> (8 * (7 - i))) & 0xFF);
+      tail[pad_len + i] = uint8_t((bit_len >> (8 * (7 - i))) & 0xFF);
     }
 
     process_block(tail, h);
