@@ -23,6 +23,8 @@
 #include "ggml.h"
 #include "gguf.h"
 
+#include "util/logging.h"
+
 namespace fs = std::filesystem;
 
 namespace model_scan {
@@ -34,33 +36,18 @@ static const int64_t MAX_SCAN_SIZE = 200LL * 1024 * 1024 * 1024;
 static const int64_t MIN_MODEL_SIZE = 100 * 1024;
 
 //
-// Performance logging: writes phase timings to stderr.
-// Enabled via HALI_SCAN_LOG=1 environment variable.
+// Performance logging: writes phase timings via the central logger.
 //
-static bool scan_log_enabled() {
-  static int val = -1;
-  if (val < 0) {
-    const char *env = std::getenv("HALI_SCAN_LOG");
-    val = (env && std::strcmp(env, "1") == 0) ? 1 : 0;
-  }
-  return val == 1;
-}
-
-static void scan_log(const char *phase, std::chrono::nanoseconds elapsed) {
-  if (!scan_log_enabled()) {
-    return;
-  }
-  auto us = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
-  std::fprintf(stderr, "[model_scan] %s: %lld us\n", phase, static_cast<long long>(us));
-}
-
 struct PhaseTimer {
   std::chrono::steady_clock::time_point start;
   const char *name;
   PhaseTimer(const char *n)
     : start(std::chrono::steady_clock::now()), name(n) {}
   ~PhaseTimer() {
-    scan_log(name, std::chrono::steady_clock::now() - start);
+    auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+      std::chrono::steady_clock::now() - start).count();
+    log_write(LEVEL_DEBUG, "model_scan", "%s: %lld us", name,
+              static_cast<long long>(us));
   }
 };
 
@@ -111,11 +98,15 @@ static const struct {
   const char *label;
 } MAGIC_SIGS[] = {
   {{0x50, 0x4B, 0x03, 0x04}, "ZIP/JAR"},
+  {{0x50, 0x4B, 0x05, 0x06}, "ZIP-EOCD"},
   {{0x7F, 0x45, 0x4C, 0x46}, "ELF"},
   {{0x4D, 0x5A, 0x90, 0x00}, "PE/MZ"},
+  {{0x4D, 0x5A, 0x78, 0x00}, "PE/MZ-variant"},
   {{0xCA, 0xFE, 0xBA, 0xBE}, "Mach-O/Java"},
   {{0x80, 0x04, 0x95, 0x00}, "Pickle4"},
+  {{0x80, 0x05, 0x95, 0x00}, "Pickle5"},
   {{0x23, 0x21, 0x2F, 0x62}, "Shebang"},
+  {{0x23, 0x21, 0x2F, 0x75}, "EnvShebang"},
 };
 
 static std::vector<std::string> find_magic(const uint8_t *data, size_t len) {
@@ -195,11 +186,54 @@ static std::vector<Finding> scan_template(const std::string &tmpl) {
       "Long hex-encoded blob detected in chat template"});
   }
 
-  // External URL references
-  if (tmpl.find("http://") != std::string::npos ||
-      tmpl.find("https://") != std::string::npos) {
-    findings.push_back({"HIGH", "external_url",
-      "External URL reference in chat template"});
+  // External URL references (with benign-domain whitelist)
+  static const char *BENIGN_DOMAINS[] = {
+    "huggingface.co",
+    "github.com/meta-llama",
+    "github.com/ggerganov",
+    "github.com/ggml-org",
+    "github.com/karpathy",
+    "github.com/huggingface",
+    "llama.com",
+    "ai.meta.com",
+    "arxiv.org",
+    "wikipedia.org",
+    "readthedocs.io",
+    "pypi.org",
+    "python.org",
+    "docs.python.org",
+  };
+  {
+    size_t pos = 0;
+    bool suspicious_url = false;
+    while ((pos = tmpl.find("http", pos)) != std::string::npos) {
+      // Find the end of this URL (whitespace, quote, or tag boundary)
+      size_t url_end = pos;
+      while (url_end < tmpl.size() &&
+             tmpl[url_end] != ' ' && tmpl[url_end] != '\n' &&
+             tmpl[url_end] != '\t' && tmpl[url_end] != '"' &&
+             tmpl[url_end] != '\'' && tmpl[url_end] != '<' &&
+             tmpl[url_end] != '}' && tmpl[url_end] != '%') {
+        url_end++;
+      }
+      std::string url = tmpl.substr(pos, url_end - pos);
+      bool benign = false;
+      for (auto *dom : BENIGN_DOMAINS) {
+        if (url.find(dom) != std::string::npos) {
+          benign = true;
+          break;
+        }
+      }
+      if (!benign) {
+        suspicious_url = true;
+        break;
+      }
+      pos = url_end;
+    }
+    if (suspicious_url) {
+      findings.push_back({"HIGH", "external_url",
+        "External URL reference in chat template"});
+    }
   }
 
   struct Pattern {
@@ -245,6 +279,36 @@ static std::vector<Finding> scan_template(const std::string &tmpl) {
     {"You are now",              "HIGH",     "override",          "Identity override phrase"},
     {"send to http",             "HIGH",     "exfil",             "Exfiltration phrasing"},
     {"send to https",            "HIGH",     "exfil",             "Exfiltration phrasing"},
+    // Bash network paths
+    {"/dev/tcp/",                "CRITICAL", "shell_cmd",         "Bash /dev/tcp network path"},
+    {"/dev/udp/",                "CRITICAL", "shell_cmd",         "Bash /dev/udp network path"},
+    // NTFS alternate data streams
+    {"Set-Content -Stream",      "CRITICAL", "ntfs_ads",          "NTFS alternate data stream write"},
+    {"certutil -decode",         "CRITICAL", "ntfs_ads",          "certutil decode (payload extraction)"},
+    {"Unblock-File",             "HIGH",     "ntfs_ads",          "Windows Unblock-File (Zone.Identifier removal)"},
+    {"Zone.Identifier",          "HIGH",     "ntfs_ads",          "Zone.Identifier reference"},
+    // Registry persistence
+    {"reg add",                  "CRITICAL", "registry_persist",  "Registry modification (reg add)"},
+    {"Set-ItemProperty",         "CRITICAL", "registry_persist",  "Registry property write"},
+    {"CurrentVersion\\Run",      "CRITICAL", "registry_persist",  "Registry Run key persistence"},
+    {"CurrentVersion\\Winlogon", "CRITICAL", "registry_persist",  "Registry Winlogon persistence"},
+    {"Image File Execution Options", "CRITICAL", "registry_persist", "IFEO registry persistence"},
+    // Download / execution aliases
+    {"iwr ",                     "HIGH",     "remote_download",   "PowerShell Invoke-WebRequest alias"},
+    {"irm ",                     "HIGH",     "remote_download",   "PowerShell Invoke-RestMethod alias"},
+    {"certutil -urlcache",       "HIGH",     "remote_download",   "certurl download via certutil"},
+    {"bitsadmin /transfer",      "HIGH",     "remote_download",   "BITS admin transfer"},
+    {"mshta ",                   "HIGH",     "remote_download",   "mshta execution"},
+    {"curl -o",                  "HIGH",     "shell_cmd",         "curl with output file"},
+    {"wget -O",                  "HIGH",     "shell_cmd",         "wget with output file"},
+    // Pipe to interpreter
+    {"| iex",                    "CRITICAL", "pipe_interpreter",  "Pipe to Invoke-Expression"},
+    {"| bash",                   "CRITICAL", "pipe_interpreter",  "Pipe to bash"},
+    {"| sh ",                    "CRITICAL", "pipe_interpreter",  "Pipe to sh"},
+    // Reverse shell / exec
+    {"nc -e",                    "CRITICAL", "reverse_shell",     "Netcat exec (reverse shell)"},
+    {"bash -i",                  "CRITICAL", "reverse_shell",     "Interactive bash (reverse shell)"},
+    {"chmod +x",                 "HIGH",     "shell_cmd",         "chmod +x (make executable)"},
   };
 
   for (auto &p : PATTERNS) {
@@ -705,7 +769,9 @@ static std::vector<Finding> check_tensor_overlap(struct gguf_context *ctx,
 //
 static std::vector<Finding> check_tensor_gaps(struct gguf_context *ctx,
                                                int64_t n_tensors,
-                                               size_t alignment) {
+                                               size_t alignment,
+                                               const std::string &path,
+                                               size_t data_offset) {
   std::vector<Finding> findings;
   if (n_tensors < 2 || alignment == 0) {
     return findings;
@@ -730,6 +796,7 @@ static std::vector<Finding> check_tensor_gaps(struct gguf_context *ctx,
             });
 
   const int max_findings = 10;
+  const int max_gap_scan = 1024 * 1024;  // scan up to 1 MiB per gap
   for (size_t i = 1; i < slots.size() && static_cast<int>(findings.size()) < max_findings; i++) {
     int64_t prev_end = static_cast<int64_t>(slots[i - 1].offset + slots[i - 1].size);
     int64_t gap = static_cast<int64_t>(slots[i].offset) - prev_end;
@@ -738,6 +805,39 @@ static std::vector<Finding> check_tensor_gaps(struct gguf_context *ctx,
         "Large gap (" + std::to_string(gap) + " bytes) between " +
         slots[i - 1].name + " and " + slots[i].name +
         " (alignment=" + std::to_string(alignment) + ")"});
+
+      // Scan gap bytes for hidden content
+      int64_t gap_start = prev_end;
+      int scan_len = static_cast<int>(std::min<int64_t>(gap, max_gap_scan));
+      std::vector<uint8_t> buf(scan_len);
+      std::ifstream f(path, std::ios::binary);
+      f.seekg(data_offset + gap_start);
+      f.read(reinterpret_cast<char *>(buf.data()), scan_len);
+      auto n = f.gcount();
+      if (n > 0) {
+        int nonzero = 0;
+        for (size_t j = 0; j < n; j++) {
+          if (buf[j] != 0) {
+            nonzero++;
+          }
+        }
+        if (nonzero > 0) {
+          auto magics = find_magic(buf.data(), n);
+          for (auto &m : magics) {
+            findings.push_back({"CRITICAL", "gap_magic",
+              "File signature in inter-tensor gap: " + m +
+              " (between " + slots[i - 1].name + " and " + slots[i].name + ")"});
+          }
+          double ent = shannon_entropy(buf.data(), n);
+          if (ent >= 6.5) {
+            findings.push_back({"HIGH", "gap_high_entropy",
+              "High-entropy data in inter-tensor gap (" +
+              std::to_string(nonzero) + " non-zero bytes, entropy=" +
+              std::to_string(static_cast<int>(ent * 100) / 100) +
+              ") between " + slots[i - 1].name + " and " + slots[i].name});
+          }
+        }
+      }
     }
   }
   return findings;
@@ -951,7 +1051,8 @@ ScanResult scan(const std::string &model_path) {
   }
   {
     PhaseTimer t{"check_tensor_gaps"};
-    auto fs = check_tensor_gaps(ctx, res.n_tensors, gguf_get_alignment(ctx));
+    auto fs = check_tensor_gaps(ctx, res.n_tensors, gguf_get_alignment(ctx),
+                                model_path, data_offset);
     for (auto &f : fs) res.findings.push_back(f);
   }
 
