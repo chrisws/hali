@@ -60,6 +60,19 @@ bool write_report(const std::string &sandbox, const ScanResult &result);
 //
 const char *verdict_str(Verdict v);
 
+//
+// Scan a chat template string for suspicious patterns.
+// Exposed for unit testing.
+//
+std::vector<Finding> scan_template(const std::string &tmpl);
+
+//
+// Render a chat template with synthetic messages and scan the output.
+// Catches payloads assembled at render time that are invisible in the
+// raw template source. Exposed for unit testing.
+//
+std::vector<Finding> scan_rendered_template(const std::string &tmpl);
+
 } // namespace model_scan
 
 #endif

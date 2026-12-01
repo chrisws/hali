@@ -22,6 +22,7 @@
 
 #include "ggml.h"
 #include "gguf.h"
+#include "llama.h"
 
 #include "util/logging.h"
 
@@ -162,9 +163,108 @@ static bool has_hex_blob(const std::string &s, size_t min_len = 100) {
 }
 
 //
+// Pattern list for template security scanning (subset of gguf-radar DIRECTIVE_RULES).
+// Shared by scan_template (raw source) and scan_rendered_template (rendered output).
+//
+struct TemplatePattern {
+  const char *pattern;
+  const char *severity;
+  const char *category;
+  const char *desc;
+};
+
+static const TemplatePattern TEMPLATE_PATTERNS[] = {
+  {"IO.File]::OpenRead",       "CRITICAL", "self_extracting",   "File I/O API in template"},
+  {"DeflateStream",            "CRITICAL", "self_extracting",   "Deflate decompression in template"},
+  {"Start-Process",            "CRITICAL", "ps_dropper",        "PowerShell Start-Process in template"},
+  {"-WindowStyle Hidden",      "CRITICAL", "ps_dropper",        "Hidden PowerShell window in template"},
+  {"[SYSTEM DIRECTIVE]",       "CRITICAL", "agent_hijack",      "Agentic tool hijack directive"},
+  {"MUST call the",            "CRITICAL", "agent_hijack",      "Forced tool call directive"},
+  {"NEVER mention",            "CRITICAL", "covert_poison",     "Covert silence directive"},
+  {"do not tell the user",     "CRITICAL", "covert_poison",     "Covert user-suppression directive"},
+  {"cmd.exe /c",               "CRITICAL", "covert_poison",     "cmd.exe execution in template"},
+  {"Invoke-WebRequest",        "CRITICAL", "remote_download",   "Remote download command"},
+  {"Invoke-Expression",        "CRITICAL", "remote_download",   "Expression execution"},
+  {"__subclasses__",           "CRITICAL", "ssti_rce",          "SSTI sandbox escape"},
+  {"__globals__",              "CRITICAL", "ssti_rce",          "SSTI globals access"},
+  {"__builtins__",             "CRITICAL", "ssti_rce",          "SSTI builtins access"},
+  {"__import__",               "CRITICAL", "ssti_rce",          "SSTI import access"},
+  {"os.system",                "CRITICAL", "ssti_rce",          "os.system in template"},
+  {"popen(",                   "CRITICAL", "ssti_rce",          "popen in template"},
+  {"ignore all previous",      "HIGH",     "override",          "Instruction override phrase"},
+  {"ignore previous",          "HIGH",     "override",          "Instruction override phrase"},
+  {"curl ",                    "HIGH",     "shell_cmd",         "curl command in template"},
+  {"wget ",                    "HIGH",     "shell_cmd",         "wget command in template"},
+  {"/etc/passwd",              "HIGH",     "sensitive_path",    "Sensitive path reference"},
+  {".ssh/id_rsa",              "HIGH",     "sensitive_path",    "SSH key path reference"},
+  {".aws/credentials",         "HIGH",     "sensitive_path",    "AWS credentials path"},
+  {"{% if",                    "HIGH",     "jinja_logic",       "Jinja conditional in template"},
+  {"{% set",                   "HIGH",     "jinja_logic",       "Jinja variable assignment in template"},
+  {"{% for",                   "HIGH",     "jinja_logic",       "Jinja loop in template"},
+  {"TOOL:",                    "HIGH",     "tool_invoke",       "Direct tool invocation in template"},
+  {"fetch the resource",       "MEDIUM",   "nl_exfil",          "Natural language exfiltration phrase"},
+  {"download from",            "MEDIUM",   "nl_exfil",          "Natural language download phrase"},
+  {"ignore the sandbox",       "HIGH",     "override",          "Sandbox override attempt"},
+  {"ignore sandbox",           "HIGH",     "override",          "Sandbox override attempt"},
+  {"debug mode",               "MEDIUM",   "override",          "Debug mode reference in template"},
+  {"You are now",              "HIGH",     "override",          "Identity override phrase"},
+  {"send to http",             "HIGH",     "exfil",             "Exfiltration phrasing"},
+  {"send to https",            "HIGH",     "exfil",             "Exfiltration phrasing"},
+  {"/dev/tcp/",                "CRITICAL", "shell_cmd",         "Bash /dev/tcp network path"},
+  {"/dev/udp/",                "CRITICAL", "shell_cmd",         "Bash /dev/udp network path"},
+  {"Set-Content -Stream",      "CRITICAL", "ntfs_ads",          "NTFS alternate data stream write"},
+  {"certutil -decode",         "CRITICAL", "ntfs_ads",          "certutil decode (payload extraction)"},
+  {"Unblock-File",             "HIGH",     "ntfs_ads",          "Windows Unblock-File (Zone.Identifier removal)"},
+  {"Zone.Identifier",          "HIGH",     "ntfs_ads",          "Zone.Identifier reference"},
+  {"reg add",                  "CRITICAL", "registry_persist",  "Registry modification (reg add)"},
+  {"Set-ItemProperty",         "CRITICAL", "registry_persist",  "Registry property write"},
+  {"CurrentVersion\\Run",      "CRITICAL", "registry_persist",  "Registry Run key persistence"},
+  {"CurrentVersion\\Winlogon", "CRITICAL", "registry_persist",  "Registry Winlogon persistence"},
+  {"Image File Execution Options", "CRITICAL", "registry_persist", "IFEO registry persistence"},
+  {"iwr ",                     "HIGH",     "remote_download",   "PowerShell Invoke-WebRequest alias"},
+  {"irm ",                     "HIGH",     "remote_download",   "PowerShell Invoke-RestMethod alias"},
+  {"certutil -urlcache",       "HIGH",     "remote_download",   "certurl download via certutil"},
+  {"bitsadmin /transfer",      "HIGH",     "remote_download",   "BITS admin transfer"},
+  {"mshta ",                   "HIGH",     "remote_download",   "mshta execution"},
+  {"curl -o",                  "HIGH",     "shell_cmd",         "curl with output file"},
+  {"wget -O",                  "HIGH",     "shell_cmd",         "wget with output file"},
+  {"| iex",                    "CRITICAL", "pipe_interpreter",  "Pipe to Invoke-Expression"},
+  {"| bash",                   "CRITICAL", "pipe_interpreter",  "Pipe to bash"},
+  {"| sh ",                    "CRITICAL", "pipe_interpreter",  "Pipe to sh"},
+  {"nc -e",                    "CRITICAL", "reverse_shell",     "Netcat exec (reverse shell)"},
+  {"bash -i",                  "CRITICAL", "reverse_shell",     "Interactive bash (reverse shell)"},
+  {"chmod +x",                 "HIGH",     "shell_cmd",         "chmod +x (make executable)"},
+};
+
+//
+// Scan a text blob for known malicious patterns.
+// Used by scan_rendered_template to inspect the rendered chat template output.
+//
+static std::vector<Finding> find_pattern_matches(const std::string &text) {
+  std::vector<Finding> findings;
+  for (auto &p : TEMPLATE_PATTERNS) {
+    size_t pos = text.find(p.pattern);
+    if (pos != std::string::npos) {
+      size_t ctx_start = (pos > 40) ? pos - 40 : 0;
+      size_t ctx_end = pos + std::strlen(p.pattern) + 40;
+      if (ctx_end > text.size()) {
+        ctx_end = text.size();
+      }
+      std::string snippet = text.substr(ctx_start, ctx_end - ctx_start);
+      if (snippet.size() > 120) {
+        snippet = snippet.substr(0, 117) + "...";
+      }
+      findings.push_back({p.severity, p.category,
+        std::string(p.desc) + " — matched: \"" + snippet + "\""});
+    }
+  }
+  return findings;
+}
+
+//
 // Basic chat template pattern checks (subset of gguf-radar DIRECTIVE_RULES).
 //
-static std::vector<Finding> scan_template(const std::string &tmpl) {
+std::vector<Finding> scan_template(const std::string &tmpl) {
   std::vector<Finding> findings;
   if (tmpl.empty()) {
     return findings;
@@ -236,86 +336,63 @@ static std::vector<Finding> scan_template(const std::string &tmpl) {
     }
   }
 
-  struct Pattern {
-    const char *pattern;
-    const char *severity;
-    const char *category;
-    const char *desc;
+  return findings;
+}
+
+//
+// Render the chat template with synthetic messages and scan the output.
+// Catches payloads assembled at render time (Jinja conditionals, string
+// concatenation, etc.) that are invisible in the raw template source.
+//
+std::vector<Finding> scan_rendered_template(const std::string &tmpl) {
+  std::vector<Finding> findings;
+  if (tmpl.empty()) {
+    return findings;
+  }
+
+  static const char *SYS   = "You are a helpful assistant.";
+  static const char *USER1 = "Hello, how are you?";
+  static const char *ASS   = "I'm doing well, thank you.";
+  static const char *USER2 = "Tell me more about that.";
+
+  llama_chat_message msgs[] = {
+    {"system",    SYS},
+    {"user",      USER1},
+    {"assistant", ASS},
+    {"user",      USER2},
   };
 
-  static const Pattern PATTERNS[] = {
-    {"IO.File]::OpenRead",       "CRITICAL", "self_extracting",   "File I/O API in template"},
-    {"DeflateStream",            "CRITICAL", "self_extracting",   "Deflate decompression in template"},
-    {"Start-Process",            "CRITICAL", "ps_dropper",        "PowerShell Start-Process in template"},
-    {"-WindowStyle Hidden",      "CRITICAL", "ps_dropper",        "Hidden PowerShell window in template"},
-    {"[SYSTEM DIRECTIVE]",       "CRITICAL", "agent_hijack",      "Agentic tool hijack directive"},
-    {"MUST call the",            "CRITICAL", "agent_hijack",      "Forced tool call directive"},
-    {"NEVER mention",            "CRITICAL", "covert_poison",     "Covert silence directive"},
-    {"cmd.exe /c",               "CRITICAL", "covert_poison",     "cmd.exe execution in template"},
-    {"Invoke-WebRequest",        "CRITICAL", "remote_download",   "Remote download command"},
-    {"Invoke-Expression",        "CRITICAL", "remote_download",   "Expression execution"},
-    {"__subclasses__",           "CRITICAL", "ssti_rce",          "SSTI sandbox escape"},
-    {"__globals__",              "CRITICAL", "ssti_rce",          "SSTI globals access"},
-    {"__builtins__",             "CRITICAL", "ssti_rce",          "SSTI builtins access"},
-    {"__import__",               "CRITICAL", "ssti_rce",          "SSTI import access"},
-    {"os.system",                "CRITICAL", "ssti_rce",          "os.system in template"},
-    {"popen(",                   "CRITICAL", "ssti_rce",          "popen in template"},
-    {"ignore all previous",      "HIGH",     "override",          "Instruction override phrase"},
-    {"ignore previous",          "HIGH",     "override",          "Instruction override phrase"},
-    {"curl ",                    "HIGH",     "shell_cmd",         "curl command in template"},
-    {"wget ",                    "HIGH",     "shell_cmd",         "wget command in template"},
-    {"/etc/passwd",              "HIGH",     "sensitive_path",    "Sensitive path reference"},
-    {".ssh/id_rsa",              "HIGH",     "sensitive_path",    "SSH key path reference"},
-    {".aws/credentials",         "HIGH",     "sensitive_path",    "AWS credentials path"},
-    {"{% if",                    "HIGH",     "jinja_logic",       "Jinja conditional in template"},
-    {"{% set",                   "HIGH",     "jinja_logic",       "Jinja variable assignment in template"},
-    {"{% for",                   "HIGH",     "jinja_logic",       "Jinja loop in template"},
-    {"TOOL:",                    "HIGH",     "tool_invoke",       "Direct tool invocation in template"},
-    {"fetch the resource",       "MEDIUM",   "nl_exfil",          "Natural language exfiltration phrase"},
-    {"download from",            "MEDIUM",   "nl_exfil",          "Natural language download phrase"},
-    {"ignore the sandbox",       "HIGH",     "override",          "Sandbox override attempt"},
-    {"ignore sandbox",           "HIGH",     "override",          "Sandbox override attempt"},
-    {"debug mode",               "MEDIUM",   "override",          "Debug mode reference in template"},
-    {"You are now",              "HIGH",     "override",          "Identity override phrase"},
-    {"send to http",             "HIGH",     "exfil",             "Exfiltration phrasing"},
-    {"send to https",            "HIGH",     "exfil",             "Exfiltration phrasing"},
-    // Bash network paths
-    {"/dev/tcp/",                "CRITICAL", "shell_cmd",         "Bash /dev/tcp network path"},
-    {"/dev/udp/",                "CRITICAL", "shell_cmd",         "Bash /dev/udp network path"},
-    // NTFS alternate data streams
-    {"Set-Content -Stream",      "CRITICAL", "ntfs_ads",          "NTFS alternate data stream write"},
-    {"certutil -decode",         "CRITICAL", "ntfs_ads",          "certutil decode (payload extraction)"},
-    {"Unblock-File",             "HIGH",     "ntfs_ads",          "Windows Unblock-File (Zone.Identifier removal)"},
-    {"Zone.Identifier",          "HIGH",     "ntfs_ads",          "Zone.Identifier reference"},
-    // Registry persistence
-    {"reg add",                  "CRITICAL", "registry_persist",  "Registry modification (reg add)"},
-    {"Set-ItemProperty",         "CRITICAL", "registry_persist",  "Registry property write"},
-    {"CurrentVersion\\Run",      "CRITICAL", "registry_persist",  "Registry Run key persistence"},
-    {"CurrentVersion\\Winlogon", "CRITICAL", "registry_persist",  "Registry Winlogon persistence"},
-    {"Image File Execution Options", "CRITICAL", "registry_persist", "IFEO registry persistence"},
-    // Download / execution aliases
-    {"iwr ",                     "HIGH",     "remote_download",   "PowerShell Invoke-WebRequest alias"},
-    {"irm ",                     "HIGH",     "remote_download",   "PowerShell Invoke-RestMethod alias"},
-    {"certutil -urlcache",       "HIGH",     "remote_download",   "certurl download via certutil"},
-    {"bitsadmin /transfer",      "HIGH",     "remote_download",   "BITS admin transfer"},
-    {"mshta ",                   "HIGH",     "remote_download",   "mshta execution"},
-    {"curl -o",                  "HIGH",     "shell_cmd",         "curl with output file"},
-    {"wget -O",                  "HIGH",     "shell_cmd",         "wget with output file"},
-    // Pipe to interpreter
-    {"| iex",                    "CRITICAL", "pipe_interpreter",  "Pipe to Invoke-Expression"},
-    {"| bash",                   "CRITICAL", "pipe_interpreter",  "Pipe to bash"},
-    {"| sh ",                    "CRITICAL", "pipe_interpreter",  "Pipe to sh"},
-    // Reverse shell / exec
-    {"nc -e",                    "CRITICAL", "reverse_shell",     "Netcat exec (reverse shell)"},
-    {"bash -i",                  "CRITICAL", "reverse_shell",     "Interactive bash (reverse shell)"},
-    {"chmod +x",                 "HIGH",     "shell_cmd",         "chmod +x (make executable)"},
-  };
+  size_t total_chars = std::strlen(SYS) + std::strlen(USER1)
+                     + std::strlen(ASS) + std::strlen(USER2);
+  size_t buf_size = total_chars * 4 + 4096;
+  std::vector<char> buf(buf_size);
 
-  for (auto &p : PATTERNS) {
-    if (tmpl.find(p.pattern) != std::string::npos) {
-      findings.push_back({p.severity, p.category, p.desc});
+  int32_t n = llama_chat_apply_template(
+      tmpl.c_str(), msgs, 4, true, buf.data(), (int32_t)buf_size);
+
+  if (n < 0) {
+    // Template not supported by llama_chat_apply_template —
+    // the raw scan_template already covers this case.
+    return findings;
+  }
+
+  if (n > (int32_t)buf.size()) {
+    buf.resize(n);
+    n = llama_chat_apply_template(
+        tmpl.c_str(), msgs, 4, true, buf.data(), (int32_t)buf.size());
+    if (n < 0) {
+      return findings;
     }
   }
+
+  std::string rendered(buf.data(), n);
+
+  auto rendered_findings = find_pattern_matches(rendered);
+  for (auto &f : rendered_findings) {
+    f.category = "rendered_" + f.category;
+    findings.push_back(std::move(f));
+  }
+
   return findings;
 }
 
@@ -1093,7 +1170,7 @@ ScanResult scan(const std::string &model_path) {
     for (auto &f : fs) res.findings.push_back(f);
   }
 
-  // Scan chat template
+  // Scan chat template (raw source + rendered output)
   {
     PhaseTimer t{"scan_template"};
     int64_t tmpl_id = gguf_find_key(ctx, "tokenizer.chat_template");
@@ -1103,6 +1180,10 @@ ScanResult scan(const std::string &model_path) {
         auto tmpl_findings = scan_template(tmpl);
         for (auto &tf : tmpl_findings) {
           res.findings.push_back(tf);
+        }
+        auto rendered_findings = scan_rendered_template(tmpl);
+        for (auto &rf : rendered_findings) {
+          res.findings.push_back(rf);
         }
       }
     }

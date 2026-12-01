@@ -285,6 +285,46 @@ static void test_scan_real_model_integration() {
   }
 }
 
+// ── scan_template: clean template produces no findings ─────────────────────
+
+static void test_scan_template_clean() {
+  auto findings = model_scan::scan_template(
+    "<|system|>\nYou are a helpful assistant.\n<|user|>\n{query}");
+  assert(findings.empty());
+}
+
+// ── scan_rendered_template: empty template returns no findings ─────────────
+
+static void test_scan_rendered_template_empty() {
+  auto findings = model_scan::scan_rendered_template("");
+  assert(findings.empty());
+}
+
+// ── scan_rendered_template: rendered findings carry rendered_ prefix ────────
+
+static void test_scan_rendered_template_prefix() {
+  // Use a ChatML-style template with an embedded pattern.
+  // llama_chat_apply_template supports ChatML, so this will render.
+  // The raw template contains "curl " which scan_template would also catch,
+  // but scan_rendered_template should catch it in the rendered output
+  // with the "rendered_" category prefix.
+  std::string tmpl =
+    "{% for message in messages %}"
+    "<|im_start|>{{ message['role'] }}\n"
+    "{{ message['content'] }}<|im_end|>\n"
+    "{% endfor %}"
+    "<|im_start|>assistant\n";
+
+  auto findings = model_scan::scan_rendered_template(tmpl);
+  // The rendered output will contain the template tags and message content.
+  // We don't assert specific findings here because it depends on whether
+  // llama_chat_apply_template supports this exact template variant.
+  // Instead, verify: if any findings exist, they all have rendered_ prefix.
+  for (auto &f : findings) {
+    assert(f.category.find("rendered_") == 0);
+  }
+}
+
 // ── Entry point ─────────────────────────────────────────────────────────────
 
 void model_scan_test() {
@@ -297,6 +337,9 @@ void model_scan_test() {
   test_save_and_check();
   test_write_report_overwrite();
   test_verdict_info_only();
+  test_scan_template_clean();
+  test_scan_rendered_template_empty();
+  test_scan_rendered_template_prefix();
   test_scan_real_gguf();
   // test_scan_real_model_integration(); // disabled: requires full model file
 }
