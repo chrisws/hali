@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  # ──────────────────────────────────────────────
+  # Linux AppImage
+  # ──────────────────────────────────────────────
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake pkg-config \
+            libnotcurses-dev libcurl-dev \
+            libncurses-dev
+
+      - name: Install AppImageTool
+        run: |
+          curl -L -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/latest/download/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          sudo mv appimagetool /usr/local/bin/
+
+      - name: Build AppImage
+        run: |
+          chmod +x scripts/make_appimage.sh
+          ./scripts/make_appimage.sh
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hali-linux-x86_64
+          path: '*.AppImage'
+
+  # ──────────────────────────────────────────────
+  # Windows .exe
+  # ──────────────────────────────────────────────
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies (vcpkg)
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkg-compiler: msvc
+          vcpkg- triplet: x64-windows
+          vcpkg-actions: |
+            vcpkg install notcurses curl
+
+      - name: Configure
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DLLAMA_BACKEND=CPU `
+            -DVCPKG_TARGET_TRIPLET=x64-windows
+
+      - name: Build
+        run: |
+          cmake --build build --config Release --parallel
+
+      - name: Upload .exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hali-windows-x64
+          path: build/Release/hali.exe
+
+  # ──────────────────────────────────────────────
+  # Publish GitHub Release
+  # ──────────────────────────────────────────────
+  publish:
+    needs: [appimage, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/hali-linux-x86_64/*.AppImage
+            artifacts/hali-windows-x64/hali.exe
+          draft: true
+          prerelease: false
+          generate_release_notes: true

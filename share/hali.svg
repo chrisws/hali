@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Background: rounded terminal window -->
+  <rect x="16" y="16" width="224" height="224" rx="24" ry="24" fill="#1a1b26"/>
+  
+  <!-- Terminal title bar -->
+  <rect x="16" y="16" width="224" height="40" rx="24" ry="24" fill="#24283b"/>
+  <rect x="16" y="40" width="224" height="16" fill="#24283b"/>
+  
+  <!-- Title bar dots -->
+  <circle cx="44" cy="36" r="7" fill="#f7768e"/>
+  <circle cx="68" cy="36" r="7" fill="#e0af68"/>
+  <circle cx="92" cy="36" r="7" fill="#9ece6a"/>
+  
+  <!-- Prompt symbol ">" -->
+  <path d="M 60 110 L 100 148 L 60 186" 
+        stroke="#7aa2f7" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  
+  <!-- Cursor block -->
+  <rect x="112" y="160" width="20" height="28" rx="3" fill="#7aa2f7"/>
+  
+  <!-- AI sparkle (4-pointed star) -->
+  <path d="M 176 100 L 184 124 L 208 132 L 184 140 L 176 164 L 168 140 L 144 132 L 168 124 Z" 
+        fill="#bb9af7"/>
+  
+  <!-- Small secondary sparkle -->
+  <path d="M 196 96 L 199 106 L 209 109 L 199 112 L 196 122 L 193 112 L 183 109 L 193 106 Z" 
+        fill="#bb9af7" opacity="0.7"/>
+</svg>

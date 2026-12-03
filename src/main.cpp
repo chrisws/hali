@@ -16,6 +16,7 @@
 #include <system_error>
 
 #include "engine/engine.h"
+#include "hali_project.h"
 
 #include "core/config.h"
 #include "ui/tui.h"
@@ -89,6 +90,9 @@ static void parse_args(int argc, char **argv, HaliConfig &cfg,
       cfg.web_port_ = std::stoi(take_next(a.c_str()));
     } else if (a == "-b" || a == "--enabled-backups") {
       cfg.enabled_backups_ = true;
+    } else if (a == "-V" || a == "--version") {
+      std::printf("hali %s\n", HALI_VERSION);
+      std::exit(0);
     } else if (a == "-h" || a == "--help") {
       ui::usage();
       std::exit(0);

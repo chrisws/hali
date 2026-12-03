@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Hali
+Comment=AI-powered terminal assistant
+Exec=hali
+Icon=hali
+Type=Application
+Categories=Development;ConsoleOnly;
+Terminal=true
+Keywords=ai;llm;terminal;assistant;
