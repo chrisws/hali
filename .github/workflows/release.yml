@@ -24,6 +24,13 @@ jobs:
             libnotcurses-dev libcurl4-openssl-dev \
             libncurses-dev
 
+      - name: Install CUDA toolkit
+        run: |
+          wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          sudo apt-get update
+          sudo apt-get install -y cuda-toolkit-12-4
+
       - name: Install AppImageTool
         run: |
           curl -L -o appimagetool \
@@ -43,43 +50,43 @@ jobs:
           path: '*.AppImage'
 
   # ──────────────────────────────────────────────
-  # Windows .exe
+  # Windows .exe (disabled for now)
   # ──────────────────────────────────────────────
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Install dependencies (vcpkg)
-        uses: lukka/run-vcpkg@v11
-        with:
-          vcpkgDirectory: ${{ github.workspace }}/vcpkg
-          runVcpkgInstall: notcurses curl
-
-      - name: Configure
-        run: |
-          cmake -B build -G "Visual Studio 17 2022" -A x64 `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DLLAMA_BACKEND=CPU `
-            -DVCPKG_TARGET_TRIPLET=x64-windows
-
-      - name: Build
-        run: |
-          cmake --build build --config Release --parallel
-
-      - name: Upload .exe artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: hali-windows-x64
-          path: build/Release/hali.exe
+  # windows:
+  #   runs-on: windows-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #       with:
+  #         submodules: recursive
+  #
+  #     - name: Install dependencies (vcpkg)
+  #       uses: lukka/run-vcpkg@v11
+  #       with:
+  #         vcpkgDirectory: ${{ github.workspace }}/vcpkg
+  #         runVcpkgInstall: notcurses curl
+  #
+  #     - name: Configure
+  #       run: |
+  #         cmake -B build -G "Visual Studio 17 2022" -A x64 `
+  #           -DCMAKE_BUILD_TYPE=Release `
+  #           -DLLAMA_BACKEND=CPU `
+  #           -DVCPKG_TARGET_TRIPLET=x64-windows
+  #
+  #     - name: Build
+  #       run: |
+  #         cmake --build build --config Release --parallel
+  #
+  #     - name: Upload .exe artifact
+  #       uses: actions/upload-artifact@v4
+  #       with:
+  #         name: hali-windows-x64
+  #         path: build/Release/hali.exe
 
   # ──────────────────────────────────────────────
   # Publish GitHub Release
   # ──────────────────────────────────────────────
   publish:
-    needs: [appimage, windows]
+    needs: [appimage]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -94,7 +101,6 @@ jobs:
         with:
           files: |
             artifacts/hali-linux-x86_64/*.AppImage
-            artifacts/hali-windows-x64/hali.exe
           draft: true
           prerelease: false
           generate_release_notes: true

@@ -22,7 +22,7 @@ mkdir -p build
 cd build
 cmake .. -DCMAKE_BUILD_TYPE=Release \
          -DCMAKE_INSTALL_PREFIX="${APPDIR}/usr" \
-         -DLLAMA_BACKEND=CPU \
+         -DLLAMA_BACKEND=AUTO \
          -DCMAKE_POSITION_INDEPENDENT_CODE=ON
 make -j"$(nproc)"
 cd ..
@@ -72,10 +72,10 @@ chmod +x "${APPDIR}/AppRun"
 
 # --- 5. Build AppImage ---
 echo "Running AppImageTool..."
-APPIMAGE_EXTRACT_AND_RUN=1 appimagetool \
-  --appdir "${APPDIR}" \
-  --arch x86_64 \
-  "${OUTPUT}"
+# Extract AppImage (avoids FUSE issues on CI)
+appimagetool --appimage-extract
+./squashfs-root/AppRun --appdir "${APPDIR}" --arch x86_64 "${OUTPUT}"
+rm -rf squashfs-root
 
 echo ""
 echo "=== Done: ${OUTPUT} ==="
