@@ -39,6 +39,7 @@ struct ScanResult {
   int64_t     overlay_bytes = 0;
   double      overlay_entropy = 0.0;
   int64_t     slack_nonzero = 0;
+  std::string chat_template;
   std::vector<Finding> findings;
 };
 
@@ -59,6 +60,12 @@ bool write_report(const std::string &sandbox, const ScanResult &result);
 // Human-readable verdict string.
 //
 const char *verdict_str(Verdict v);
+
+//
+// Scan all .gguf files in a directory, print a summary, and return
+// an exit code (0 = all clean, 1 = issues found, 2 = no files found).
+//
+int run_scan_folder(const std::string &folder, const std::string &sandbox);
 
 //
 // Scan a chat template string for suspicious patterns.

@@ -1177,6 +1177,7 @@ ScanResult scan(const std::string &model_path) {
     if (tmpl_id >= 0) {
       const char *tmpl = gguf_get_val_str(ctx, tmpl_id);
       if (tmpl) {
+        res.chat_template = tmpl;
         auto tmpl_findings = scan_template(tmpl);
         for (auto &tf : tmpl_findings) {
           res.findings.push_back(tf);
@@ -1294,7 +1295,78 @@ bool write_report(const std::string &sandbox, const ScanResult &result) {
     f.close();
   }
   fs::rename(tmp, path, ec);
+
+  // Save chat template for manual inspection
+  if (!result.chat_template.empty()) {
+    std::string tmpl_path = hali_dir + "/chat_template.txt";
+    std::string tmpl_tmp = tmpl_path + ".tmp";
+    {
+      std::ofstream f(tmpl_tmp);
+      if (f) {
+        f << result.chat_template << "\n";
+        f.close();
+        fs::rename(tmpl_tmp, tmpl_path, ec);
+      }
+    }
+  }
+
   return !ec;
+}
+
+//
+// Scan all .gguf files in a directory and print a summary.
+// Returns 0 if all clean, 1 if issues found, 2 if no .gguf files found.
+//
+int run_scan_folder(const std::string &folder, const std::string &sandbox) {
+  std::error_code ec;
+  if (!fs::is_directory(folder, ec)) {
+    std::fprintf(stderr, "hali: not a directory: %s\n", folder.c_str());
+    return 2;
+  }
+
+  std::vector<std::string> gguf_files;
+  for (const auto &entry : fs::directory_iterator(folder, ec)) {
+    if (entry.is_regular_file() && entry.path().extension() == ".gguf") {
+      gguf_files.push_back(entry.path().string());
+    }
+  }
+
+  if (gguf_files.empty()) {
+    std::fprintf(stderr, "hali: no .gguf files found in %s\n", folder.c_str());
+    return 2;
+  }
+
+  std::sort(gguf_files.begin(), gguf_files.end());
+
+  int exit_code = 0;
+  int total_findings = 0;
+
+  std::printf("Scanning %zu model(s) in %s\n\n", gguf_files.size(), folder.c_str());
+
+  for (const auto &path : gguf_files) {
+    auto result = scan(path);
+    total_findings += static_cast<int>(result.findings.size());
+
+    std::printf("  %-60s  %-12s  %zu finding(s)\n",
+                path.c_str(), verdict_str(result.verdict), result.findings.size());
+
+    for (const auto &f : result.findings) {
+      std::printf("    [%s] %s: %s\n", f.severity.c_str(),
+                  f.category.c_str(), f.description.c_str());
+    }
+
+    // Write per-model report
+    write_report(sandbox, result);
+
+    if (result.verdict != Verdict::CLEAN) {
+      exit_code = 1;
+    }
+  }
+
+  std::printf("\nSummary: %zu file(s), %d finding(s) total\n",
+              gguf_files.size(), total_findings);
+
+  return exit_code;
 }
 
 } // namespace model_scan

@@ -243,6 +243,7 @@ void usage() {
             "--mcp                     enable the MCP client\n"
             "--mcp-filter <name>       only expose this MCP tool (repeatable)\n"
             "--mcp-test                print the resolved MCP system context and exit\n"
+            "--scan-folder <path>      scan all .gguf files in a folder and exit\n"
             "-c, --config <path>       load settings from a specific JSON file\n"
             "-l, --log <path>          write logs to a file\n"
             "-t, --think               disable model \"thinking\" output\n"

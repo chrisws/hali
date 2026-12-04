@@ -31,6 +31,7 @@
 #include "ui/icon.h"
 #include "ui/audio.h"
 #include "tools/slash_commands.h"
+#include "tools/model_scan.h"
 #include "util/crash_handler.h"
 
 //
@@ -38,7 +39,8 @@
 //
 static void parse_args(int argc, char **argv, HaliConfig &cfg,
                        mcp::Client &mcp_client, bool &do_mcp_test,
-                       std::string &cli_log_level) {
+                       std::string &cli_log_level,
+                       bool &do_scan_folder, std::string &scan_folder_path) {
   auto resolve_path = [](const std::string &arg) -> std::string {
     if (arg.substr(0, 2) == "~/") {
       const char *home = getenv("HOME");
@@ -52,6 +54,8 @@ static void parse_args(int argc, char **argv, HaliConfig &cfg,
   };
 
   do_mcp_test = false;
+  do_scan_folder = false;
+  scan_folder_path.clear();
   cli_log_level.clear();
 
   for (int i = 1; i < argc; ++i) {
@@ -75,6 +79,9 @@ static void parse_args(int argc, char **argv, HaliConfig &cfg,
       mcp_client.enable();
     } else if (a == "--mcp-test") {
       do_mcp_test = true;
+    } else if (a == "--scan-folder") {
+      do_scan_folder = true;
+      scan_folder_path = resolve_path(take_next(a.c_str()));
     } else if (a == "-s" || a == "--skill") {
       cfg.knowledge_files_.emplace_back(take_next(a.c_str()));
     } else if (a == "-c" || a == "--config") {
@@ -125,9 +132,12 @@ int main(int argc, char **argv) {
 
   // ── Parse arguments (command-line overrides saved settings) ──────
   bool do_mcp_test = false;
+  bool do_scan_folder = false;
+  std::string scan_folder_path;
   std::string cli_log_level;
   mcp::Client mcp_client;
-  parse_args(argc, argv, cfg, mcp_client, do_mcp_test, cli_log_level);
+  parse_args(argc, argv, cfg, mcp_client, do_mcp_test, cli_log_level,
+             do_scan_folder, scan_folder_path);
 
   // ── Load persisted settings first (provides defaults) ─────────────
   cfg.load_settings();
@@ -150,6 +160,11 @@ int main(int argc, char **argv) {
   // ── MCP diagnostic test (early exit) ──────────────────────────────
   if (do_mcp_test) {
     return run_mcp_test(cfg, mcp_client);
+  }
+
+  // ── Folder scan (early exit) ─────────────────────────────────────
+  if (do_scan_folder) {
+    return model_scan::run_scan_folder(scan_folder_path, cfg.sandbox_);
   }
 
   if (mcp_client.enabled()) {
