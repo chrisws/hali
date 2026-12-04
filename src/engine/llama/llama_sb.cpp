@@ -219,6 +219,12 @@ bool Llama::load_model(const LlamaLoad &load) {
   if (load.n_gpu_layers >= 0) {
     mparams.n_gpu_layers = load.n_gpu_layers;
   }
+  if (load.load_mode >= 0) {
+    mparams.load_mode = static_cast<llama_load_mode>(load.load_mode);
+  }
+  if (load.lazy_mode >= 0) {
+    mparams.lazy_mode = static_cast<llama_lazy_mode>(load.lazy_mode);
+  }
   if (load.mtp_enabled) {
     mparams.load_mtp = true;
   }

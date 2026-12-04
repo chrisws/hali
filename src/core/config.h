@@ -73,6 +73,8 @@ struct HaliConfig {
   int   n_gpu_layers_   = 32;
   int   n_threads_      = 0;
   int   n_threads_batch_= 0;
+  int   load_mode_      = -1;  // -1=AUTO, 0=NONE, 1=MMAP, 2=MLOCK, 3=MMAP_MLOCK, 4=DIRECT_IO
+  int   lazy_mode_      = 1;   // 0=OFF, 1=AUTO, 2=ON
   int   penalty_last_n_ = 256;
   int   rag_top_k_      = 5;
   bool  rag_enabled_    = true;

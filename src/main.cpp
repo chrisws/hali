@@ -226,13 +226,16 @@ int main(int argc, char **argv) {
       tui.redraw_all();
       std::string sysp = cfg.build_system_prompt();
       agent.reset_conversation(sysp);
+      if (!cfg.embed_path_.empty() && cfg.rag_enabled_) {
+        agent.setup_embed(cfg.embed_path_);
+        agent.knowledge().set_active_files(cfg.rag_files_);
+      }
+      tui.append_line(ICON_SYS + "System ready 🚀");
+      tui.redraw_all();
+    } else {
+      tui.append_line(ICON_SYS + "Model failed to load");
+      tui.redraw_all();
     }
-    if (!cfg.embed_path_.empty() && cfg.rag_enabled_) {
-      agent.setup_embed(cfg.embed_path_);
-      agent.knowledge().set_active_files(cfg.rag_files_);
-    }
-    tui.append_line(ICON_SYS + "System ready 🚀");
-    tui.redraw_all();
   } else {
     ui::no_model(tui);
   }

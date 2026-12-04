@@ -52,6 +52,40 @@ static int to_rope_type(const std::string &str) {
   return 0;
 }
 
+static std::string load_mode_to_string(int m) {
+  switch (m) {
+    case 0:  return "none";
+    case 1:  return "mmap";
+    case 2:  return "mlock";
+    case 3:  return "mmap_mlock";
+    case 4:  return "direct_io";
+    default: return "auto";
+  }
+}
+
+static int to_load_mode(const std::string &str) {
+  if (str == "none")       return 0;
+  if (str == "mmap")       return 1;
+  if (str == "mlock")      return 2;
+  if (str == "mmap_mlock") return 3;
+  if (str == "direct_io")  return 4;
+  return -1; // auto
+}
+
+static std::string lazy_mode_to_string(int m) {
+  switch (m) {
+    case 0:  return "off";
+    case 2:  return "on";
+    default: return "auto";
+  }
+}
+
+static int to_lazy_mode(const std::string &str) {
+  if (str == "off")  return 0;
+  if (str == "on")   return 2;
+  return 1; // auto
+}
+
 HaliConfig::HaliConfig() {
   sandbox_ = fs::current_path().string();
   for (const auto &tool : ALLOWED_TOOLS) {
@@ -132,6 +166,12 @@ void HaliConfig::load_settings() {
     model.get_float("penalty_freq", penalty_freq_);
     model.get_float("penalty_present", penalty_present_);
     model.get_bool("offload_kqv", offload_kqv_);
+    std::string load_mode_str;
+    model.get_str("load_mode", load_mode_str);
+    load_mode_ = to_load_mode(load_mode_str);
+    std::string lazy_mode_str;
+    model.get_str("lazy_mode", lazy_mode_str);
+    lazy_mode_ = to_lazy_mode(lazy_mode_str);
     std::string rope_str;
     model.get_str("rope_scaling", rope_str);
     rope_scaling_type_ = to_rope_type(rope_str);
@@ -725,6 +765,8 @@ std::string HaliConfig::introspect() const {
   model.set_float("penalty_present", penalty_present_);
   model.set_int("penalty_last_n", penalty_last_n_);
   model.set_bool("offload_kqv", offload_kqv_);
+  model.set_str("load_mode", load_mode_to_string(load_mode_));
+  model.set_str("lazy_mode", lazy_mode_to_string(lazy_mode_));
   model.set_str("rope_scaling", rope_type_to_string(rope_scaling_type_));
   model.set_float("rope_freq_scale", rope_freq_scale_);
   model.set_bool("thinking", thinking_);

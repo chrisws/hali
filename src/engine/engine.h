@@ -67,6 +67,8 @@ struct ModelLoad {
   int   rope_scaling_type = 0;   // 0 = unspecified
   float rope_freq_scale = 0.0f;
   KVCachePreset kv_cache_preset;
+  int   load_mode = -1;          // -1=AUTO, 0=NONE, 1=MMAP, 2=MLOCK, 3=MMAP_MLOCK, 4=DIRECT_IO
+  int   lazy_mode = 1;           // 0=OFF, 1=AUTO, 2=ON
   bool mtp_enabled = true;
   int  mtp_n_max = 3;
   int  mtp_n_min = 0;

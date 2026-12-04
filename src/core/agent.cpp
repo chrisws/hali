@@ -86,6 +86,8 @@ bool Agent::setup_model() {
   load.n_threads_batch = cfg_.n_threads_batch_;
   load.log_level = cfg_.log_level_;
   load.offload_kqv = cfg_.offload_kqv_;
+  load.load_mode = cfg_.load_mode_;
+  load.lazy_mode = cfg_.lazy_mode_;
   load.kv_cache_preset = cfg_.kv_preset_;
   load.mtp_enabled = cfg_.mtp_enabled_;
   load.mtp_n_max = cfg_.mtp_n_max_;
