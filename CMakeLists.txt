@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(hali VERSION 1.0.0 LANGUAGES C CXX)
+project(hali VERSION 1.0.1 LANGUAGES C CXX)
 
 set(HALI_PROJECT_URL "https://github.com/chrisws/hali")
 set(HALI_PROJECT_AUTHOR "Chris Warren-Smith")
