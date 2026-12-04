@@ -110,7 +110,7 @@ PROBE_BIN="/tmp/hali_gpu_probe"
 
 # Try compiling the CUDA probe
 if have nvcc; then
-  if nvcc -o "${PROBE_BIN}" tools/gpu_probe.c -lcudart 2>/dev/null; then
+  if nvcc -o "${PROBE_BIN}" scripts/gpu_probe.c -lcudart 2>/dev/null; then
     VRAM_MB=$("${PROBE_BIN}" 2>/dev/null || true)
   fi
 fi

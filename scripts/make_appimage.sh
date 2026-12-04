@@ -36,8 +36,9 @@ mkdir -p "${APPDIR}/usr/share/icons/hicolor/256x256/apps"
 # Copy binary
 cp build/bin/hali "${APPDIR}/usr/bin/hali"
 
-# Copy desktop entry
+# Copy desktop entry (AppImageTool looks in AppDir root AND usr/share/applications)
 cp share/hali.desktop "${APPDIR}/usr/share/applications/hali.desktop"
+cp share/hali.desktop "${APPDIR}/hali.desktop"
 
 # Copy icon (if it exists)
 if [ -f share/hali.png ]; then
