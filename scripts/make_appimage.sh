@@ -74,7 +74,7 @@ chmod +x "${APPDIR}/AppRun"
 echo "Running AppImageTool..."
 # Extract AppImage (avoids FUSE issues on CI)
 appimagetool --appimage-extract
-./squashfs-root/AppRun --appdir "${APPDIR}" --arch x86_64 "${OUTPUT}"
+./squashfs-root/AppRun "${APPDIR}" "${OUTPUT}"
 rm -rf squashfs-root
 
 echo ""
