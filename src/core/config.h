@@ -117,6 +117,7 @@ struct HaliConfig {
   int   val_write_size_warn_ = 1000;
 
   KVCachePreset kv_preset_ = KVCachePreset::Compact;
+  std::string session_key_;
 
   // Context extension (relevant when VRAM caps n_ctx)
   // NONE / LINEAR / YARN / LONGROPE

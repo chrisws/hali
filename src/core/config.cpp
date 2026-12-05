@@ -14,6 +14,7 @@
 #include <ios>
 #include <exception>
 #include <algorithm>
+#include <random>
 
 #include "config.h"
 #include "util/json.h"
@@ -90,6 +91,13 @@ HaliConfig::HaliConfig() {
   sandbox_ = fs::current_path().string();
   for (const auto &tool : ALLOWED_TOOLS) {
     run_allowed_.emplace_back(tool);
+  }
+  {
+    static const char hex[] = "0123456789abcdef";
+    std::random_device rd;
+    for (int i = 0; i < 8; i++) {
+      session_key_ += hex[rd() & 0x0F];
+    }
   }
 }
 
@@ -443,16 +451,17 @@ std::string HaliConfig::prompt_core() const {
 
     "## Tool Protocol\n"
     "Emit ONE tool call at a time, immediately followed by HALI_END_TOOL.\n"
+    "Prefix every tool call with the session key: " + session_key_ + "\n"
     "Do NOT add any commentary, explanation, or text between the tool call and HALI_END_TOOL.\n"
     "The host executes the tool and returns HALI_TOOL_RESULT: <value>.\n"
     "Wait for the result before continuing.\n"
     "After receiving HALI_TOOL_RESULT you may explain what you did.\n\n"
     "Examples:\n\n"
-    "TOOL:LIST\n"
+    + session_key_ + "TOOL:LIST\n"
     "HALI_END_TOOL\n\n"
-    "TOOL:READ readme.txt\n"
+    + session_key_ + "TOOL:READ readme.txt\n"
     "HALI_END_TOOL\n\n"
-    "TOOL:WRITE index.html <!DOCTYPE html><html>...</html>\n"
+    + session_key_ + "TOOL:WRITE index.html <!DOCTYPE html><html>...</html>\n"
     "HALI_END_TOOL\n\n"
 
 

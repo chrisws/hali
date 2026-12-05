@@ -588,8 +588,28 @@ static void test_tools_adb_load() {
   cout << "test_tools_adb_load passed" << endl;
 }
 
+static void test_session_key() {
+  HaliConfig cfg;
+  // Key should be exactly 8 hex characters
+  assert(cfg.session_key_.size() == 8);
+  for (char c : cfg.session_key_) {
+    assert((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+  }
+
+  // Two instances should (almost certainly) have different keys
+  HaliConfig cfg2;
+  assert(cfg.session_key_ != cfg2.session_key_);
+
+  // Key should appear in the system prompt
+  string prompt = cfg.build_system_prompt();
+  assert(prompt.find(cfg.session_key_) != string::npos);
+
+  cout << "test_session_key passed" << endl;
+}
+
 void config_test() {
   cout << "=== Config Tests (plan 12) ===\n\n";
+  test_session_key();
   test_set_value_float();
   test_set_value_int();
   test_set_value_bool();

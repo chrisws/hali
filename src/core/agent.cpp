@@ -666,15 +666,22 @@ bool Agent::run_turn(const std::string &user_message) {
       tui_.set_tokens_per_sec(tokens_per_sec());
       tui_.tick_spinner();
     }
-    auto tool_start = buffer.find("TOOL:");
-    if (tool_start == 0) {
+
+    // detect session key → signal upcoming tool call
+    if (!cfg_.session_key_.empty() &&
+        buffer.find(cfg_.session_key_) != std::string::npos) {
       fetch_tool();
-      turn_tokens += iter_->_tokens_generated;
-      invoke_tool(utils::trim(buffer), "TOOL_RESULT: {}");
-      buffer.clear();
-      thinker.set_mode(ThinkParser::Init);
-      continue;
+      auto tool_pos = buffer.find("TOOL:");
+      if (tool_pos != std::string::npos &&
+          buffer.find('\n', tool_pos) != std::string::npos) {
+        turn_tokens += iter_->_tokens_generated;
+        invoke_tool(utils::trim(buffer.substr(tool_pos)), "TOOL_RESULT: {}");
+        buffer.clear();
+        thinker.set_mode(ThinkParser::Init);
+        continue;
+      }
     }
+
     auto pos = buffer.find('\n');
     if (pos != std::string::npos) {
       if (thinker.mode() == ThinkParser::Think) {
