@@ -145,6 +145,36 @@ static void test_write_preserves_indentation() {
   teardown_sandbox();
 }
 
+static void test_write_strips_surrounding_quotes() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  // Quotes around the content should be stripped, not written to the file.
+  string result = line_edit_exec(SANDBOX, "write",
+    "pom.xml 4 \"<groupId>com.neworg</groupId>\"");
+  assert(result.find("OK") == 0);
+
+  string content = read_test_file(SANDBOX + "/pom.xml");
+  assert(content.find("<groupId>com.neworg</groupId>") != string::npos);
+  // Ensure no literal quotes were written
+  assert(content.find("\"<groupId>") == string::npos);
+  teardown_sandbox();
+}
+
+static void test_write_unquoted_content_unchanged() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  // Content without surrounding quotes should pass through as-is.
+  string result = line_edit_exec(SANDBOX, "write",
+    "pom.xml 4 <groupId>com.neworg</groupId>");
+  assert(result.find("OK") == 0);
+
+  string content = read_test_file(SANDBOX + "/pom.xml");
+  assert(content.find("<groupId>com.neworg</groupId>") != string::npos);
+  teardown_sandbox();
+}
+
 static void test_write_out_of_range() {
   setup_sandbox();
   write_test_pom(SANDBOX + "/pom.xml");
@@ -319,6 +349,84 @@ static void test_cut_and_paste() {
   teardown_sandbox();
 }
 
+//
+// copy/cut range regression tests
+//
+
+// Copy and cut must buffer ONLY the requested slice. A previous bug ignored
+// start/end and loaded every line of the file, so paste() silently duplicated
+// the whole file. The earlier copy tests only asserted "contains", which is
+// why they passed despite the bug, so these pin the slice size down exactly.
+static void test_copy_buffers_only_requested_range() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+  line_edit_exec(SANDBOX, "clear", "");
+
+  // pom.xml has 12 lines; copy just lines 4-5.
+  string result = line_edit_exec(SANDBOX, "copy", "pom.xml 4,5");
+  assert(result.find("OK") == 0);
+  assert(result.find("copied 2 line(s)") != string::npos);
+
+  string shown = line_edit_exec(SANDBOX, "show", "");
+  assert(shown.find("Buffer (2 lines):") != string::npos);
+  // The requested slice is present.
+  assert(shown.find("<groupId>") != string::npos);
+  assert(shown.find("<artifactId>") != string::npos);
+  // Everything outside the slice must be absent.
+  assert(shown.find("<?xml") == string::npos);
+  assert(shown.find("<modelVersion>") == string::npos);
+  assert(shown.find("<version>") == string::npos);
+  teardown_sandbox();
+}
+
+static void test_copy_range_does_not_duplicate_file_on_paste() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+  line_edit_exec(SANDBOX, "clear", "");
+
+  // Copy 3 lines and paste them back into the same file.
+  assert(line_edit_exec(SANDBOX, "copy", "pom.xml 3,5").find("OK") == 0);
+  assert(line_edit_exec(SANDBOX, "paste", "pom.xml 12").find("OK") == 0);
+
+  // 12 original lines + 3 pasted = 15, not 24.
+  string content = read_test_file(SANDBOX + "/pom.xml");
+  istringstream ss(content);
+  string line;
+  int count = 0;
+  while (getline(ss, line)) {
+    count++;
+  }
+  assert(count == 15);
+  teardown_sandbox();
+}
+
+static void test_cut_buffers_only_requested_range() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+  line_edit_exec(SANDBOX, "clear", "");
+
+  // Cut lines 7-10 out of the 12-line file.
+  string result = line_edit_exec(SANDBOX, "cut", "pom.xml 7,10");
+  assert(result.find("OK") == 0);
+  assert(result.find("cut 4 line(s)") != string::npos);
+
+  // The buffer holds just those 4 lines.
+  string shown = line_edit_exec(SANDBOX, "show", "");
+  assert(shown.find("Buffer (4 lines):") != string::npos);
+  assert(shown.find("<?xml") == string::npos);
+
+  // The file lost exactly 4 lines.
+  string content = read_test_file(SANDBOX + "/pom.xml");
+  istringstream ss(content);
+  string line;
+  int count = 0;
+  while (getline(ss, line)) {
+    count++;
+  }
+  assert(count == 8);
+  teardown_sandbox();
+}
+
 static void test_paste_empty_buffer() {
   setup_sandbox();
   write_test_pom(SANDBOX + "/pom.xml");
@@ -446,6 +554,183 @@ static void test_no_tabs_in_output() {
   teardown_sandbox();
 }
 
+//
+// bare line-number shorthand (N is accepted wherever N,M was required)
+//
+
+static int count_lines(const string &path) {
+  ifstream in(path);
+  int n = 0;
+  string line;
+  while (getline(in, line)) {
+    n++;
+  }
+  return n;
+}
+
+// A positional argument that used to require "N,M" must also accept a bare "N".
+// The shorthand has to mean exactly the same thing as the explicit single-line
+// range, so these tests assert the resulting line counts rather than just that
+// the call returned OK.
+static void test_bare_line_number_shorthand() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+  line_edit_exec(SANDBOX, "clear", "");
+
+  string result = line_edit_exec(SANDBOX, "copy", "pom.xml 4");
+  assert(result.find("OK") == 0);
+  assert(result.find("copied 1 line(s)") != string::npos);
+
+  string shown = line_edit_exec(SANDBOX, "show", "");
+  assert(shown.find("Buffer (1 lines):") != string::npos);
+  assert(shown.find("<groupId>com.example</groupId>") != string::npos);
+  assert(shown.find("<artifactId>") == string::npos);
+
+  // A copy must not have touched the file.
+  assert(count_lines(SANDBOX + "/pom.xml") == 12);
+  teardown_sandbox();
+}
+
+static void test_delete_bare_line_number() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  string result = line_edit_exec(SANDBOX, "delete", "pom.xml 7");
+  assert(result.find("OK") == 0);
+  assert(result.find("deleted 1 line(s)") != string::npos);
+
+  string content = read_test_file(SANDBOX + "/pom.xml");
+  assert(content.find("<packaging>jar</packaging>") == string::npos);
+  assert(count_lines(SANDBOX + "/pom.xml") == 11);
+  teardown_sandbox();
+}
+
+static void test_cut_bare_line_number() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+  line_edit_exec(SANDBOX, "clear", "");
+
+  string result = line_edit_exec(SANDBOX, "cut", "pom.xml 7");
+  assert(result.find("OK") == 0);
+  assert(result.find("cut 1 line(s)") != string::npos);
+
+  string shown = line_edit_exec(SANDBOX, "show", "");
+  assert(shown.find("Buffer (1 lines):") != string::npos);
+  assert(shown.find("<packaging>") != string::npos);
+  assert(shown.find("<?xml") == string::npos);
+  assert(count_lines(SANDBOX + "/pom.xml") == 11);
+  teardown_sandbox();
+}
+
+static void test_read_bare_line_number() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  string result = line_edit_exec(SANDBOX, "read", "pom.xml 4");
+  assert(result.find("OK") == 0);
+  assert(result.find("<groupId>com.example</groupId>") != string::npos);
+  // Only line 4 - the neighbours must not leak into the output.
+  assert(result.find("<modelVersion>") == string::npos);
+  assert(result.find("<artifactId>") == string::npos);
+  // Line numbering is preserved even for a one-line read.
+  assert(result.find("4:") != string::npos);
+  teardown_sandbox();
+}
+
+//
+// write/insert with a range token
+//
+
+static void test_write_range_replacement() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  // Replace lines 8-11 (the whole <properties> block) with one line.
+  string result = line_edit_exec(SANDBOX, "write",
+                                 "pom.xml 8,11   <properties/>");
+  assert(result.find("OK") == 0);
+  assert(result.find("replaced 4 lines 8-11") != string::npos);
+
+  string content = read_test_file(SANDBOX + "/pom.xml");
+  assert(content.find("  <properties/>") != string::npos);
+  assert(content.find("<maven.compiler.source>") == string::npos);
+  assert(content.find("</properties>") == string::npos);
+  // 12 - 4 removed + 1 added = 9.
+  assert(count_lines(SANDBOX + "/pom.xml") == 9);
+  teardown_sandbox();
+}
+
+static void test_write_single_line_unchanged() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  string result = line_edit_exec(SANDBOX, "write",
+                                 "pom.xml 4 <groupId>com.neworg</groupId>");
+  assert(result.find("OK") == 0);
+  // The single-line wording must not have changed shape.
+  assert(result.find("replaced line 4") != string::npos);
+
+  string content = read_test_file(SANDBOX + "/pom.xml");
+  assert(content.find("<groupId>com.neworg</groupId>") != string::npos);
+  assert(count_lines(SANDBOX + "/pom.xml") == 12);
+  teardown_sandbox();
+}
+
+static void test_insert_before_range_start() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  // A range anchors the insert on its start, so 5,7 inserts at line 5.
+  string result = line_edit_exec(SANDBOX, "insert",
+                                 "pom.xml 5,7   <description>z</description>");
+  assert(result.find("OK") == 0);
+  assert(result.find("inserted at line 5") != string::npos);
+
+  istringstream ss(read_test_file(SANDBOX + "/pom.xml"));
+  string line;
+  int n = 0;
+  while (getline(ss, line)) {
+    n++;
+    if (n == 5) {
+      assert(line == "  <description>z</description>");
+    }
+  }
+  assert(n == 13);
+  teardown_sandbox();
+}
+
+//
+// malformed line tokens
+//
+
+// std::stoi throws on non-numeric input. Every subcommand must report an
+// error instead, so a typo can't take the process down.
+static void test_invalid_range_token() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  assert(line_edit_exec(SANDBOX, "delete", "pom.xml abc").find("ERROR") == 0);
+  assert(line_edit_exec(SANDBOX, "copy", "pom.xml 4,x").find("ERROR") == 0);
+  assert(line_edit_exec(SANDBOX, "read", "pom.xml 1,-").find("ERROR") == 0);
+  assert(line_edit_exec(SANDBOX, "write", "pom.xml abc oops").find("ERROR") == 0);
+  assert(line_edit_exec(SANDBOX, "insert", "pom.xml abc oops").find("ERROR") == 0);
+  assert(line_edit_exec(SANDBOX, "paste", "pom.xml abc").find("ERROR") == 0);
+
+  // The file must be untouched by all of those.
+  assert(count_lines(SANDBOX + "/pom.xml") == 12);
+  teardown_sandbox();
+}
+
+static void test_huge_line_number_rejected() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  // 99999999999 overflows a 32-bit int; it must be reported, not truncated.
+  string result = line_edit_exec(SANDBOX, "delete", "pom.xml 99999999999");
+  assert(result.find("ERROR") == 0);
+  teardown_sandbox();
+}
+
 void line_edit_test() {
   cout << "=== Running TOOL:LINE_EDIT Unit Tests ===\n\n";
 
@@ -455,6 +740,8 @@ void line_edit_test() {
   RUN_TEST(test_read_missing_file);
   RUN_TEST(test_write_replace_line);
   RUN_TEST(test_write_preserves_indentation);
+  RUN_TEST(test_write_strips_surrounding_quotes);
+  RUN_TEST(test_write_unquoted_content_unchanged);
   RUN_TEST(test_write_out_of_range);
   RUN_TEST(test_write_returns_context);
   RUN_TEST(test_insert_before_line);
@@ -465,6 +752,9 @@ void line_edit_test() {
   RUN_TEST(test_delete_out_of_range);
   RUN_TEST(test_copy_and_paste);
   RUN_TEST(test_cut_and_paste);
+  RUN_TEST(test_copy_buffers_only_requested_range);
+  RUN_TEST(test_copy_range_does_not_duplicate_file_on_paste);
+  RUN_TEST(test_cut_buffers_only_requested_range);
   RUN_TEST(test_paste_empty_buffer);
   RUN_TEST(test_show_empty);
   RUN_TEST(test_show_with_content);
@@ -474,6 +764,15 @@ void line_edit_test() {
   RUN_TEST(test_outside_sandbox);
   RUN_TEST(test_xml_2space_indent_preserved);
   RUN_TEST(test_no_tabs_in_output);
+  RUN_TEST(test_bare_line_number_shorthand);
+  RUN_TEST(test_delete_bare_line_number);
+  RUN_TEST(test_cut_bare_line_number);
+  RUN_TEST(test_read_bare_line_number);
+  RUN_TEST(test_write_range_replacement);
+  RUN_TEST(test_write_single_line_unchanged);
+  RUN_TEST(test_insert_before_range_start);
+  RUN_TEST(test_invalid_range_token);
+  RUN_TEST(test_huge_line_number_rejected);
 
   cout << "\n=== All TOOL:LINE_EDIT tests completed ===\n";
 }

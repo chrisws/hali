@@ -271,6 +271,54 @@ static void test_tool_append_result_unbalanced() {
 }
 
 //
+// Regression: appending must not glue onto a file that lacks a trailing newline,
+// and must not insert a double newline when the file already ends with one.
+//
+static void test_tool_append_no_glue() {
+  string test_file = "/tmp/test_append_no_glue.txt";
+
+  // Case 1: file not ending in a newline must not glue.
+  {
+    ofstream out(test_file);
+    out << "line one\nline two";
+  }
+  tool_append(test_file, "line three");
+  {
+    ifstream in(test_file);
+    string content((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
+    in.close();
+    assert(content == "line one\nline two\nline three");
+  }
+  remove(test_file.c_str());
+
+  // Case 2: file already ending in a newline must not get a double newline.
+  {
+    ofstream out(test_file);
+    out << "alpha\nbeta\n";
+  }
+  tool_append(test_file, "gamma\n");
+  {
+    ifstream in(test_file);
+    string content((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
+    in.close();
+    assert(content == "alpha\nbeta\ngamma\n");
+  }
+  remove(test_file.c_str());
+
+  // Case 3: appending an empty string to a non-existent file stays empty.
+  tool_append(test_file, "");
+  {
+    ifstream in(test_file);
+    string content((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
+    in.close();
+    assert(content == "");
+  }
+  remove(test_file.c_str());
+
+  cout << "test_tool_append_no_glue passed" << endl;
+}
+
+//
 // Test: C++ files now get brace validation in tool_write_validate
 //
 static void test_tool_write_validate_cpp_braces() {

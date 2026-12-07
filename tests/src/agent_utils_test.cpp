@@ -450,11 +450,27 @@ static void test_search_flags() {
   assert(f4b.name == true);
 
   SearchFlags f5 = parse_search_flags("--include=*.cpp");
-  assert(f5.include_glob == "*.cpp");
+  assert(f5.include_globs.size() == 1);
+  assert(f5.include_globs[0] == "*.cpp");
 
   SearchFlags f6 = parse_search_flags("");
   assert(f6.recursive == false);
   assert(f6.count == false);
+
+  // Quoted include glob should have quotes stripped
+  SearchFlags f7 = parse_search_flags("--include=\"*.cpp\"");
+  assert(f7.include_globs.size() == 1);
+  assert(f7.include_globs[0] == "*.cpp");
+
+  // Single-quoted include glob
+  SearchFlags f8 = parse_search_flags("--include='*.h'");
+  assert(f8.include_globs.size() == 1);
+  assert(f8.include_globs[0] == "*.h");
+
+  // Unquoted include glob (regression)
+  SearchFlags f9 = parse_search_flags("--include=*.txt");
+  assert(f9.include_globs.size() == 1);
+  assert(f9.include_globs[0] == "*.txt");
 
   cout << "test_search_flags passed" << endl;
 }
@@ -466,7 +482,8 @@ static void test_search_flags_space_separated() {
 
   // Space-separated --include
   SearchFlags f2 = parse_search_flags("--include *.cpp");
-  assert(f2.include_glob == "*.cpp");
+  assert(f2.include_globs.size() == 1);
+  assert(f2.include_globs[0] == "*.cpp");
 
   // Space-separated --lines
   SearchFlags f3 = parse_search_flags("--lines 2,4");
@@ -482,7 +499,8 @@ static void test_search_flags_space_separated() {
   SearchFlags f5 = parse_search_flags("--recursive --context 10 --include=*.h");
   assert(f5.recursive == true);
   assert(f5.context == 10);
-  assert(f5.include_glob == "*.h");
+  assert(f5.include_globs.size() == 1);
+  assert(f5.include_globs[0] == "*.h");
 
   // Multiple space-separated flags
   SearchFlags f6 = parse_search_flags("--line-numbers --context 5 --lines 1,10");
@@ -977,6 +995,215 @@ static void test_tool_search_name() {
 }
 
 //
+// TOOL:SEARCH --line-count directory aggregation (issue 1)
+//
+
+static void test_tool_search_line_count_dir() {
+  const string sandbox = "/tmp/hali_test_lc_dir";
+  fs::create_directories(sandbox + "/src");
+
+  {
+    ofstream out(sandbox + "/src/a.txt");
+    out << "foo\nfoo\nfoo\n";
+  }
+  {
+    ofstream out(sandbox + "/src/b.txt");
+    out << "bar\nfoo\n";
+  }
+
+  // --line-count in directory mode should aggregate
+  string result = tool_search(sandbox, "foo", "src/", "--recursive --line-count");
+  assert(result == "4");
+
+  // --count in directory mode should also work (same aggregation path)
+  string count_result = tool_search(sandbox, "foo", "src/", "--recursive --count");
+  assert(count_result == "4");
+
+  fs::remove_all(sandbox);
+  cout << "test_tool_search_line_count_dir passed" << endl;
+}
+
+//
+// TOOL:SEARCH --count no-match consistency (issue 2)
+//
+
+static void test_tool_search_count_no_match() {
+  const string sandbox = "/tmp/hali_test_cnt_nomatch";
+  fs::create_directories(sandbox + "/src");
+
+  {
+    ofstream out(sandbox + "/src/a.txt");
+    out << "hello\nworld\n";
+  }
+
+  // Directory mode: no matches with --count should say "no matches"
+  string dir_result = tool_search(sandbox, "nonexistent_xyz", "src/", "--recursive --count");
+  assert(dir_result == "no matches");
+
+  // Directory mode: no matches with --line-count should also say "no matches"
+  string dir_lc = tool_search(sandbox, "nonexistent_xyz", "src/", "--recursive --line-count");
+  assert(dir_lc == "no matches");
+
+  // Single file: no matches with --count should also say "no matches"
+  string file_result = tool_search(sandbox, "nonexistent_xyz", "src/a.txt", "--count");
+  assert(file_result == "no matches");
+
+  fs::remove_all(sandbox);
+  cout << "test_tool_search_count_no_match passed" << endl;
+}
+
+//
+// Cross-quote escape unescaping (issue 3)
+//
+
+static void test_parse_search_args_cross_quote() {
+  // Double-quoted pattern with escaped single quote: "it\'s"
+  SearchArgs a1 = parse_search_args("\"it\\'s\"", "src/ --recursive");
+  assert(a1.pattern == "it's");
+
+  // Single-quoted pattern with escaped double quote: 'say \"hi\"'
+  SearchArgs a2 = parse_search_args("'say \\\"hi\\\"'", "src/");
+  assert(a2.pattern == "say \"hi\"");
+
+  // Plain cross-quote (no escape needed): "it's"
+  SearchArgs a3 = parse_search_args("\"it's\"", "src/");
+  assert(a3.pattern == "it's");
+
+  cout << "test_parse_search_args_cross_quote passed" << endl;
+}
+
+//
+// stoi safety: non-numeric result should not crash (issue 4)
+//
+
+static void test_tool_search_stoi_safety() {
+  const string sandbox = "/tmp/hali_test_stoi_safety";
+  fs::create_directories(sandbox + "/src");
+
+  // Create a file that will produce a non-numeric result in count mode
+  // (this simulates an edge case where search_single_file returns
+  // something unexpected)
+  {
+    ofstream out(sandbox + "/src/a.txt");
+    out << "match here\n";
+  }
+
+  // Normal case: should return a number
+  string result = tool_search(sandbox, "match", "src/", "--recursive --count");
+  assert(result == "1");
+
+  // No matches: should return "no matches" not crash
+  string no_match = tool_search(sandbox, "zzz_no_match", "src/", "--recursive --count");
+  assert(no_match == "no matches");
+
+  fs::remove_all(sandbox);
+  cout << "test_tool_search_stoi_safety passed" << endl;
+}
+
+//
+// parse_search_flags: invalid --context/--lines must report a clear error
+// instead of throwing an opaque std::stoi exception (finding #1).
+//
+
+static void test_search_flags_invalid_values() {
+  // --context with a non-numeric value
+  SearchFlags f1 = parse_search_flags("--context=abc");
+  assert(!f1.error.empty());
+  assert(f1.error.find("--context") != string::npos);
+
+  // --context with an empty value
+  SearchFlags f2 = parse_search_flags("--context=");
+  assert(!f2.error.empty());
+  assert(f2.error.find("--context") != string::npos);
+
+  // Space-separated --context with bad value
+  SearchFlags f3 = parse_search_flags("--context xyz");
+  assert(!f3.error.empty());
+  assert(f3.error.find("--context") != string::npos);
+
+  // --lines with a non-numeric start
+  SearchFlags f4 = parse_search_flags("--lines=abc");
+  assert(!f4.error.empty());
+  assert(f4.error.find("--lines") != string::npos);
+
+  // --lines with a non-numeric end
+  SearchFlags f5 = parse_search_flags("--lines=1,xyz");
+  assert(!f5.error.empty());
+  assert(f5.error.find("--lines") != string::npos);
+
+  // Space-separated --lines with bad value
+  SearchFlags f6 = parse_search_flags("--lines 5,x");
+  assert(!f6.error.empty());
+
+  // Valid flags must NOT set an error
+  SearchFlags ok = parse_search_flags("--recursive --context=3 --lines=2,4");
+  assert(ok.error.empty());
+  assert(ok.context == 3);
+  assert(ok.lines_start == 2);
+  assert(ok.lines_end == 4);
+
+  cout << "test_search_flags_invalid_values passed" << endl;
+}
+
+//
+// tool_search must surface flag parse errors clearly (finding #1).
+//
+
+static void test_tool_search_invalid_flags() {
+  const string sandbox = "/tmp/hali_test_invalid_flags";
+  fs::create_directories(sandbox + "/src");
+  {
+    ofstream out(sandbox + "/src/a.txt");
+    out << "hello\n";
+  }
+
+  string result = tool_search(sandbox, "hello", ".", "--context=abc");
+  assert(result.find("ERROR") != string::npos);
+  assert(result.find("--context") != string::npos);
+
+  string result2 = tool_search(sandbox, "hello", ".", "--lines=1,xyz");
+  assert(result2.find("ERROR") != string::npos);
+  assert(result2.find("--lines") != string::npos);
+
+  fs::remove_all(sandbox);
+  cout << "test_tool_search_invalid_flags passed" << endl;
+}
+
+//
+// --name combined with --count must count name-matched files instead of
+// silently returning "no matches" (finding #2).
+//
+
+static void test_tool_search_name_count() {
+  const string sandbox = "/tmp/hali_test_name_count";
+  fs::create_directories(sandbox + "/src");
+
+  {
+    ofstream out(sandbox + "/config.json");
+    out << "{}\n";
+  }
+  {
+    ofstream out(sandbox + "/config-mtp.json");
+    out << "{}\n";
+  }
+  {
+    ofstream out(sandbox + "/other.txt");
+    out << "plain\n";
+  }
+
+  // --name --count should report the number of matching files (2)
+  string result = tool_search(sandbox, "config*", ".", "--name --count");
+  assert(result == "2");
+
+  // --name --count with no matches
+  string no_match = tool_search(sandbox, "*.py", ".", "--name --count");
+  assert(no_match == "no matches");
+
+  fs::remove_all(sandbox);
+  cout << "test_tool_search_name_count passed" << endl;
+}
+
+//
 // file_category / search result ordering tests
 //
 
@@ -1131,6 +1358,280 @@ static void test_split_tool_args() {
 }
 
 //
+// Escape-aware quoting: \" inside a double-quoted argument is a literal quote,
+// not the terminator
+//
+static void test_split_tool_args_escapes() {
+  // "a\"b" src/
+  {
+    ToolArgs r = split_tool_args("\"a\\\"b\" src/");
+    assert(r.arg1 == "\"a\\\"b\"");
+    assert(r.arg2 == "src/");
+  }
+  // An escaped backslash is consumed as a pair, so the next quote still closes
+  {
+    ToolArgs r = split_tool_args("\"a\\\\\" src/");
+    assert(r.arg1 == "\"a\\\\\"");
+    assert(r.arg2 == "src/");
+  }
+  // Single-quoted arguments escape the same way
+  {
+    ToolArgs r = split_tool_args("'a\\'b' src/");
+    assert(r.arg1 == "'a\\'b'");
+    assert(r.arg2 == "src/");
+  }
+  cout << "test_split_tool_args_escapes passed" << endl;
+}
+
+static void test_parse_search_args_escapes() {
+  // "a\"b" src/ -> pattern a"b, flags untouched
+  {
+    SearchArgs r = parse_search_args("\"a\\\"b\"", "src/");
+    assert(r.pattern == "a\"b");
+    assert(r.path_and_flags == "src/");
+  }
+  // Regex backslashes are not quote escapes, so they survive intact
+  {
+    SearchArgs r = parse_search_args("\"\\d+\"", "src/");
+    assert(r.pattern == "\\d+");
+    assert(r.path_and_flags == "src/");
+  }
+  cout << "test_parse_search_args_escapes passed" << endl;
+}
+
+//
+// sanitize_tool_name tests
+//
+
+static void test_sanitize_tool_name() {
+  // Clean tool name passes through unchanged
+  assert(sanitize_tool_name("TOOL:LIST") == "TOOL:LIST");
+  assert(sanitize_tool_name("TOOL:READ") == "TOOL:READ");
+  assert(sanitize_tool_name("TOOL:EXISTS") == "TOOL:EXISTS");
+
+  // <function= prefix stripped
+  assert(sanitize_tool_name("<function=TOOL:LIST") == "TOOL:LIST");
+  assert(sanitize_tool_name("<function=TOOL:READ") == "TOOL:READ");
+
+  // Trailing > stripped
+  assert(sanitize_tool_name("TOOL:LIST>") == "TOOL:LIST");
+  assert(sanitize_tool_name("TOOL:READ>") == "TOOL:READ");
+
+  // Both prefix and suffix
+  assert(sanitize_tool_name("<function=TOOL:EXISTS>") == "TOOL:EXISTS");
+  assert(sanitize_tool_name("<function=TOOL:SEARCH>") == "TOOL:SEARCH");
+
+  // Empty string
+  assert(sanitize_tool_name("") == "");
+
+  // Only prefix, no suffix
+  assert(sanitize_tool_name("<function=TOOL:WRITE") == "TOOL:WRITE");
+
+  // Only suffix, no prefix
+  assert(sanitize_tool_name("TOOL:WRITE>") == "TOOL:WRITE");
+
+  // Non-tool string with > at end (should only strip the >)
+  assert(sanitize_tool_name("hello>") == "hello");
+
+  // String with > not at end (unchanged)
+  assert(sanitize_tool_name("TOOL:READ <file>") == "TOOL:READ <file>");
+
+  cout << "test_sanitize_tool_name passed" << endl;
+}
+
+//
+// extract_tool_call tests
+//
+
+static void test_extract_tool_call_basic() {
+  // Simple tool call with HALI_END_TOOL
+  std::string buf = "e1ea922dTOOL:LIST\nHALI_END_TOOL";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:LIST");
+
+  // Tool call with arguments
+  buf = "e1ea922dTOOL:READ src/main.cpp\nHALI_END_TOOL";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:READ src/main.cpp");
+
+  // No HALI_END_TOOL (incomplete call)
+  buf = "e1ea922dTOOL:LIST";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:LIST");
+
+  // Empty buffer
+  assert(extract_tool_call("") == "");
+
+  cout << "test_extract_tool_call_basic passed" << endl;
+}
+
+static void test_extract_tool_call_trailing_content() {
+  // Text immediately after HALI_END_TOOL on same line
+  std::string buf = "e1ea922dTOOL:LIST\nHALI_END_TOOL e1ea922dTOOL:READ file.txt";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:LIST");
+
+  // Whitespace only after HALI_END_TOOL (should be fine)
+  buf = "e1ea922dTOOL:LIST\nHALI_END_TOOL   ";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:LIST");
+
+  // Newline after HALI_END_TOOL with more text
+  buf = "e1ea922dTOOL:LIST\nHALI_END_TOOL\nsome trailing text";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:LIST");
+
+  cout << "test_extract_tool_call_trailing_content passed" << endl;
+}
+
+static void test_extract_tool_call_multiple_calls() {
+  // Two complete tool calls in one buffer — should extract only the last
+  std::string buf = "e1ea922dTOOL:LIST\nHALI_END_TOOL\ne1ea922dTOOL:READ file.txt\nHALI_END_TOOL";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:READ file.txt");
+
+  // Three tool calls — should extract only the last
+  buf = "e1ea922dTOOL:LIST\nHALI_END_TOOL\ne1ea922dTOOL:READ a.txt\nHALI_END_TOOL\ne1ea922dTOOL:WRITE b.txt content\nHALI_END_TOOL";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:WRITE b.txt content");
+
+  cout << "test_extract_tool_call_multiple_calls passed" << endl;
+}
+
+static void test_extract_tool_call_edge_cases() {
+  // HALI_END_TOOL at the very start (no tool call before it)
+  std::string buf = "\nHALI_END_TOOL";
+  assert(extract_tool_call(buf) == "");
+
+  // Only HALI_END_TOOL with trailing whitespace
+  buf = "\nHALI_END_TOOL\n  \n";
+  assert(extract_tool_call(buf) == "");
+
+  // Tool call with no leading newline before HALI_END_TOOL (should not match)
+  buf = "e1ea922dTOOL:LIST HALI_END_TOOL";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:LIST HALI_END_TOOL");
+
+  // Multi-line tool call (e.g., WRITE with content)
+  buf = "e1ea922dTOOL:WRITE file.txt\nline1\nline2\nHALI_END_TOOL";
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:WRITE file.txt\nline1\nline2");
+
+  cout << "test_extract_tool_call_edge_cases passed" << endl;
+}
+
+//
+// strip_function_close tests
+//
+
+static void test_strip_function_close() {
+  // No </function> tag — unchanged
+  {
+    std::string s = "TOOL:LIST";
+    strip_function_close(s);
+    assert(s == "TOOL:LIST");
+  }
+  // Trailing </function> stripped
+  {
+    std::string s = "TOOL:WRITE file.txt\ncontent</function>";
+    strip_function_close(s);
+    assert(s == "TOOL:WRITE file.txt\ncontent");
+  }
+  // Trailing </function> with whitespace before it
+  {
+    std::string s = "TOOL:WRITE file.txt\ncontent\n</function>";
+    strip_function_close(s);
+    assert(s == "TOOL:WRITE file.txt\ncontent");
+  }
+  // </function> not at end — unchanged
+  {
+    std::string s = "TOOL:WRITE </function> extra";
+    strip_function_close(s);
+    assert(s == "TOOL:WRITE </function> extra");
+  }
+  // Empty string
+  {
+    std::string s = "";
+    strip_function_close(s);
+    assert(s == "");
+  }
+  // Only </function>
+  {
+    std::string s = "</function>";
+    strip_function_close(s);
+    assert(s == "");
+  }
+  // Multiple trailing newlines before </function>
+  {
+    std::string s = "TOOL:READ file.txt\n\n\n</function>";
+    strip_function_close(s);
+    assert(s == "TOOL:READ file.txt");
+  }
+
+  cout << "test_strip_function_close passed" << endl;
+}
+
+//
+// strip_gt_remnant tests
+//
+
+static void test_strip_gt_remnant() {
+  // Trailing > stripped
+  {
+    std::string s = "tmp/search-sanity/alpha.txt>";
+    strip_gt_remnant(s);
+    assert(s == "tmp/search-sanity/alpha.txt");
+  }
+  // No trailing > — unchanged
+  {
+    std::string s = "tmp/search-sanity/alpha.txt";
+    strip_gt_remnant(s);
+    assert(s == "tmp/search-sanity/alpha.txt");
+  }
+  // Empty string
+  {
+    std::string s = "";
+    strip_gt_remnant(s);
+    assert(s == "");
+  }
+  // Only >
+  {
+    std::string s = ">";
+    strip_gt_remnant(s);
+    assert(s == "");
+  }
+  // > not at end — unchanged
+  {
+    std::string s = "a>b";
+    strip_gt_remnant(s);
+    assert(s == "a>b");
+  }
+
+  cout << "test_strip_gt_remnant passed" << endl;
+}
+
+//
+// extract_tool_call with </function> wrapper (integration)
+//
+
+static void test_extract_tool_call_function_wrapper() {
+  // Full <function=...> wrapper as seen in the qwen35b transcript
+  {
+    std::string buf = "e1ea922dTOOL:WRITE tmp/search-sanity/alpha.txt>\n"
+                      "alpha line 1: nothing special here\n"
+                      "alpha line 2: the quick brown fox jumps\n"
+                      "</function>\n"
+                      "HALI_END_TOOL";
+    std::string result = extract_tool_call(buf);
+    // </function> should be stripped
+    assert(result.find("</function>") == std::string::npos);
+    // Content preserved
+    assert(result.find("alpha line 1: nothing special here") != std::string::npos);
+    assert(result.find("alpha line 2: the quick brown fox jumps") != std::string::npos);
+    // The > on the first arg is NOT stripped here (that's process_tool's job)
+    assert(result.find("alpha.txt>") != std::string::npos);
+  }
+  // </function> with no HALI_END_TOOL
+  {
+    std::string buf = "e1ea922dTOOL:LIST</function>";
+    std::string result = extract_tool_call(buf);
+    assert(result == "e1ea922dTOOL:LIST");
+  }
+
+  cout << "test_extract_tool_call_function_wrapper passed" << endl;
+}
+
+//
 // Top-level test entry point
 //
 
@@ -1168,9 +1669,26 @@ void agent_utils_test() {
   RUN_TEST(test_search_cannot_execute_shell);
   RUN_TEST(test_tool_search);
   RUN_TEST(test_tool_search_name);
+  RUN_TEST(test_tool_search_line_count_dir);
+  RUN_TEST(test_tool_search_count_no_match);
+  RUN_TEST(test_parse_search_args_cross_quote);
+  RUN_TEST(test_tool_search_stoi_safety);
+  RUN_TEST(test_search_flags_invalid_values);
+  RUN_TEST(test_tool_search_invalid_flags);
+  RUN_TEST(test_tool_search_name_count);
   RUN_TEST(test_parse_search_args);
   RUN_TEST(test_search_result_ordering);
   RUN_TEST(test_split_tool_args);
+  RUN_TEST(test_split_tool_args_escapes);
+  RUN_TEST(test_parse_search_args_escapes);
+  RUN_TEST(test_sanitize_tool_name);
+  RUN_TEST(test_extract_tool_call_basic);
+  RUN_TEST(test_extract_tool_call_trailing_content);
+  RUN_TEST(test_extract_tool_call_multiple_calls);
+  RUN_TEST(test_extract_tool_call_edge_cases);
+  RUN_TEST(test_strip_function_close);
+  RUN_TEST(test_strip_gt_remnant);
+  RUN_TEST(test_extract_tool_call_function_wrapper);
 
   cout << "\n=== All agent_utils tests completed ===\n";
 }

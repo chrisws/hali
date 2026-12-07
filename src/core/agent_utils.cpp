@@ -21,6 +21,7 @@
 #include "agent_utils.h"
 #include "util/string_utils.h"
 #include "util/shell_util.h"
+#include "util/logging.h"
 #include "ui/tui.h"
 #include "config.h"
 #include "tools/file.h"
@@ -142,6 +143,121 @@ std::string strip_code_fences(const std::string &filename, const std::string &sr
 }
 
 //
+// Sanitize a tool name: strip <function= prefix and trailing > if present.
+//
+std::string sanitize_tool_name(const std::string &op) {
+  std::string result = op;
+  if (result.rfind("<function=", 0) == 0) {
+    result = result.substr(10);
+  }
+  if (!result.empty() && result.back() == '>') {
+    result.pop_back();
+  }
+  return result;
+}
+
+//
+// Strip a trailing </function> tag (and surrounding whitespace) from a tool
+// call string.
+//
+void strip_function_close(std::string &tool) {
+  static const std::string_view CLOSE_TAG = "</function>";
+  if (const auto pos = tool.rfind(CLOSE_TAG);
+      pos != std::string::npos && pos + CLOSE_TAG.length() == tool.length()) {
+    tool.resize(pos);
+    // trim trailing whitespace left behind
+    while (!tool.empty() && (tool.back() == ' ' || tool.back() == '\t' ||
+                             tool.back() == '\n' || tool.back() == '\r')) {
+      tool.pop_back();
+    }
+  }
+}
+
+//
+// Strip a trailing '>' character from an argument string.
+//
+void strip_gt_remnant(std::string &arg) {
+  if (!arg.empty() && arg.back() == '>') {
+    arg.pop_back();
+  }
+}
+
+//
+// Extract the tool call from a model output buffer.
+// Handles: trailing content after HALI_END_TOOL, multiple tool calls in one buffer.
+//
+std::string extract_tool_call(const std::string &buffer) {
+  static const std::string_view END_TOOL = "\nHALI_END_TOOL";
+
+  std::string tool;
+  if (const auto pos = buffer.rfind(END_TOOL); pos != std::string::npos) {
+    tool = buffer.substr(0, pos);
+    const auto endTool = buffer.substr(pos);
+    // Check for trailing content after HALI_END_TOOL (model started a new call)
+    if (endTool.length() > END_TOOL.length()) {
+      const auto trailing = endTool.substr(END_TOOL.length());
+      const auto trimmed = trailing.substr(strspn(trailing.c_str(), " \t\r\n"));
+      if (!trimmed.empty()) {
+        log_write(LEVEL_WARNING, "agent",
+                  "trailing content after HALI_END_TOOL discarded: [%s]",
+                  trimmed.c_str());
+      }
+    }
+    // If tool itself contains HALI_END_TOOL, the model emitted multiple calls —
+    // extract only the last one
+    if (const auto inner = tool.rfind(END_TOOL); inner != std::string::npos) {
+      log_write(LEVEL_WARNING, "agent",
+                "multiple tool calls detected in buffer — using last call only");
+      tool = tool.substr(inner + END_TOOL.length());
+    }
+  } else {
+    tool = buffer;
+  }
+  strip_function_close(tool);
+  return tool;
+}
+
+//
+// Index of the quote that closes the argument starting at 'start', or npos.
+//
+// A backslash escapes the character after it, so an embedded quote such as
+// \" inside "a\"b" does not terminate the argument. Escapes are consumed in
+// pairs, which means a trailing odd backslash ("abc\") swallows the quote.
+//
+static size_t find_closing_quote(const std::string &rest, size_t start) {
+  const char q = rest[start];
+  for (size_t i = start + 1; i < rest.size(); i++) {
+    if (rest[i] == '\\' && i + 1 < rest.size()) {
+      i++;
+      continue;
+    }
+    if (rest[i] == q) {
+      return i;
+    }
+  }
+  return std::string::npos;
+}
+
+//
+// Reduce \" (or \') to the bare quote character. Every other backslash is left
+// alone so regex patterns such as \d or \\d survive quoting intact.
+//
+static std::string unescape_quotes(const std::string &in, char quote) {
+  std::string out;
+  out.reserve(in.size());
+  for (size_t i = 0; i < in.size(); i++) {
+    if (in[i] == '\\' && i + 1 < in.size() &&
+        (in[i + 1] == quote || in[i + 1] == '"' || in[i + 1] == '\'')) {
+      out += in[i + 1];
+      i++;
+      continue;
+    }
+    out += in[i];
+  }
+  return out;
+}
+
+//
 // Tool argument splitting
 //
 ToolArgs split_tool_args(const std::string &rest) {
@@ -150,7 +266,7 @@ ToolArgs split_tool_args(const std::string &rest) {
 
   if (rest[0] == '"' || rest[0] == '\'') {
     char q = rest[0];
-    auto close = rest.find(q, 1);
+    auto close = find_closing_quote(rest, 0);
     if (close != std::string::npos) {
       r.arg1 = rest.substr(0, close + 1);
       r.arg2 = rest.substr(close + 1);
@@ -207,10 +323,51 @@ SearchArgs parse_search_args(const std::string &arg1, const std::string &arg2) {
         result.path_and_flags = "";
       }
     }
+
+    // "a\"b" was split by split_tool_args with the escape preserved; drop the
+    // escape now that the surrounding quotes are gone
+    result.pattern = unescape_quotes(result.pattern, quote);
   }
 
   return result;
 }
+
+namespace {
+// Strictly parse an integer. Returns true on success, false if the string is
+// not a valid integer. Replaces bare std::stoi, which threw an opaque
+// std::invalid_argument/std::out_of_range with no hint of which flag was bad.
+bool parse_int_strict(const std::string &s, int &out) {
+  try {
+    out = std::stoi(s);
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+// Parse a --lines value of the form "start" or "start,end".
+// On failure, sets `bad` to the offending value and returns false.
+bool parse_lines_value(const std::string &val, int &start, int &end, std::string &bad) {
+  const auto comma = val.find(',');
+  if (comma != std::string::npos) {
+    if (!parse_int_strict(val.substr(0, comma), start)) {
+      bad = val;
+      return false;
+    }
+    if (!parse_int_strict(val.substr(comma + 1), end)) {
+      bad = val;
+      return false;
+    }
+  } else {
+    if (!parse_int_strict(val, start)) {
+      bad = val;
+      return false;
+    }
+    end = start;
+  }
+  return true;
+}
+} // namespace
 
 SearchFlags parse_search_flags(const std::string &flags_str) {
   SearchFlags f;
@@ -230,37 +387,65 @@ SearchFlags parse_search_flags(const std::string &flags_str) {
     } else if (token == "--name") {
       f.name = true;
     } else if (token.rfind("--include=", 0) == 0) {
-      f.include_globs.push_back(token.substr(10));
+      std::string val = token.substr(10);
+      if (val.size() >= 2 &&
+          ((val.front() == '"' && val.back() == '"') ||
+           (val.front() == '\'' && val.back() == '\''))) {
+        val = val.substr(1, val.size() - 2);
+      }
+      f.include_globs.push_back(val);
     } else if (token == "--include") {
       std::string val;
-      if (iss >> val) f.include_globs.push_back(val);
-    } else if (token.rfind("--context=", 0) == 0) {
-      f.context = std::stoi(token.substr(10));
-    } else if (token == "--context") {
-      int val;
-      if (iss >> val) f.context = val;
-    } else if (token.rfind("--lines=", 0) == 0) {
-      std::string val = token.substr(8);
-      auto comma = val.find(',');
-      if (comma != std::string::npos) {
-        f.lines_start = std::stoi(val.substr(0, comma));
-        f.lines_end = std::stoi(val.substr(comma + 1));
-      } else {
-        f.lines_start = std::stoi(val);
-        f.lines_end = f.lines_start;
+      if (iss >> val) {
+        if (val.size() >= 2 &&
+            ((val.front() == '"' && val.back() == '"') ||
+             (val.front() == '\'' && val.back() == '\''))) {
+          val = val.substr(1, val.size() - 2);
+        }
+        f.include_globs.push_back(val);
       }
+    } else if (token.rfind("--context=", 0) == 0) {
+      int val;
+      if (!parse_int_strict(token.substr(10), val)) {
+        f.error = "invalid --context value: '" + token.substr(10) + "'";
+        return f;
+      }
+      f.context = val;
+    } else if (token == "--context") {
+      std::string val;
+      if (!(iss >> val)) {
+        f.error = "missing value for --context";
+        return f;
+      }
+      int n;
+      if (!parse_int_strict(val, n)) {
+        f.error = "invalid --context value: '" + val + "'";
+        return f;
+      }
+      f.context = n;
+    } else if (token.rfind("--lines=", 0) == 0) {
+      std::string bad;
+      int start, end;
+      if (!parse_lines_value(token.substr(8), start, end, bad)) {
+        f.error = "invalid --lines value: '" + bad + "'";
+        return f;
+      }
+      f.lines_start = start;
+      f.lines_end = end;
     } else if (token == "--lines") {
       std::string val;
-      if (iss >> val) {
-        auto comma = val.find(',');
-        if (comma != std::string::npos) {
-          f.lines_start = std::stoi(val.substr(0, comma));
-          f.lines_end = std::stoi(val.substr(comma + 1));
-        } else {
-          f.lines_start = std::stoi(val);
-          f.lines_end = f.lines_start;
-        }
+      if (!(iss >> val)) {
+        f.error = "missing value for --lines";
+        return f;
       }
+      std::string bad;
+      int start, end;
+      if (!parse_lines_value(val, start, end, bad)) {
+        f.error = "invalid --lines value: '" + bad + "'";
+        return f;
+      }
+      f.lines_start = start;
+      f.lines_end = end;
     }
   }
   return f;
@@ -399,7 +584,10 @@ std::string search_single_file(const std::string &filepath, const std::string &p
       start = std::max(start, range_start);
     }
 
-    if (match_count > 1 && start > last_end) {
+    // A separator marks a gap between printed context blocks. With --context=0
+    // every hit is a single line on its own, so a plain list reads better than
+    // a column of "--" rows.
+    if (flags.context > 0 && match_count > 1 && start > last_end) {
       oss << "--\n";
     }
 
@@ -422,6 +610,9 @@ std::string search_single_file(const std::string &filepath, const std::string &p
 
 std::string tool_search(const std::string &sandbox, const std::string &pattern, const std::string &path_arg, const std::string &flags_str, const std::vector<std::string> &extra_dirs) {
   SearchFlags flags = parse_search_flags(flags_str);
+  if (!flags.error.empty()) {
+    return "ERROR: " + flags.error;
+  }
   std::string path = utils::resolve_path(sandbox, path_arg);
   if (!utils::path_allowed(sandbox, extra_dirs, path)) {
     return "ERROR: path outside sandbox";
@@ -467,13 +658,18 @@ std::string tool_search(const std::string &sandbox, const std::string &pattern, 
     if (flags.name) {
       std::string filename = fs::path(file).filename().string();
       if (local_glob_match(filename, pattern)) {
+        total_count++;
         oss << file << "\n";
       }
     } else {
       std::string result = search_single_file(file, pattern, flags);
       if (!result.empty()) {
-        if (flags.count) {
-          total_count += std::stoi(result);
+        if (flags.count || flags.line_count) {
+          try {
+            total_count += std::stoi(result);
+          } catch (...) {
+            // non-numeric result — skip
+          }
         } else if (flags.files_only) {
           oss << result;
         } else {
@@ -484,8 +680,8 @@ std::string tool_search(const std::string &sandbox, const std::string &pattern, 
   }
 
   std::string output;
-  if (flags.count) {
-    output = std::to_string(total_count);
+  if (flags.count || flags.line_count) {
+    output = (total_count > 0) ? std::to_string(total_count) : "no matches";
   } else {
     output = oss.str();
   }
@@ -749,6 +945,8 @@ ThinkParser::EndResult ThinkParser::check_end(const std::string &buffer) {
     "</think|\n\n",
     "</thought>",
     "</|think|>",
+    "</|think>",
+    "</|think|\n",
     "</|think|\n\n"
   };
 

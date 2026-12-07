@@ -119,10 +119,17 @@ std::string Agent::handle_build(const std::string &a1, const std::string &a2) {
   });
 }
 
-std::string Agent::handle_tune(const std::string &a1, const std::string &) {
+std::string Agent::handle_tune(const std::string &a1, const std::string &a2) {
   tui_.show_tool("tune");
-  if (a1.empty()) return "ERROR: usage: TOOL:TUNE key=value [key=value ...]";
-  std::istringstream iss(a1);
+  // split_tool_args() splits on the first space only, so a2 may hold the
+  // remaining key=value pairs. Join both before parsing, as handle_choice does.
+  std::string full = a1;
+  if (!a2.empty()) {
+    full += " " + a2;
+  }
+  full = utils::trim(full);
+  if (full.empty()) return "ERROR: usage: TOOL:TUNE key=value [key=value ...]";
+  std::istringstream iss(full);
   std::string tok;
   std::string summary;
   int changed = 0;
@@ -876,7 +883,7 @@ ToolMap Agent::build_tool_dispatch() {
       return result.error;
     }
     tui_.append_lines(result.rows);
-    return "OK";
+    return "Table displayed successfully";
   };
   tools["TOOL:PLAY"] = [this](const std::string &a1, const std::string &a2) -> std::string {
     const std::string notes = a1 + " " + a2;

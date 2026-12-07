@@ -62,6 +62,11 @@ static std::string human_size(off_t size) {
 //
 // Count lines, words, chars in a file (capped at 10MB to avoid hangs)
 //
+// lines: text lines. A trailing newline does not add an extra empty line, so
+//        "a\nb\n" is 2 lines and "a\nb" is also 2 lines. An empty file is 0.
+// words: whitespace-separated tokens.
+// chars: bytes read, capped at MAX_BYTES.
+//
 static void count_text(const std::string &path, long &lines, long &words, long &chars) {
   lines = words = chars = 0;
   std::ifstream f(path, std::ios::binary);
@@ -70,12 +75,15 @@ static void count_text(const std::string &path, long &lines, long &words, long &
   const long MAX_BYTES = 10 * 1024 * 1024;
   long total = 0;
   bool prev_space = true;
+  bool saw_newline = false;
+  bool saw_text = false;
   char c;
   while (f.get(c) && total < MAX_BYTES) {
     total++;
     chars++;
     if (c == '\n') {
       lines++;
+      saw_newline = true;
       prev_space = true;
     } else if (std::isspace((unsigned char)c)) {
       prev_space = true;
@@ -84,11 +92,14 @@ static void count_text(const std::string &path, long &lines, long &words, long &
         words++;
       }
       prev_space = false;
+      saw_text = true;
     }
   }
-  // Count final word if file doesn't end with whitespace
-  if (total < MAX_BYTES && !prev_space && total > 0) {
-    words++;
+  // Words are counted in the loop above on each space->text transition, so no
+  // trailing increment is needed here. A file whose last byte is text but
+  // which has no trailing newline still ends with a line of its own.
+  if (saw_text && !saw_newline) {
+    lines++;
   }
 }
 

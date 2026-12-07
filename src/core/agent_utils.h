@@ -47,6 +47,8 @@ struct SearchFlags {
   int context = 0;
   int lines_start = 0;
   int lines_end = 0;
+  // Non-empty when flag parsing failed (e.g. an invalid --context/--lines value).
+  std::string error;
 };
 
 struct SearchArgs {
@@ -77,6 +79,31 @@ std::string tool_replace(const std::string &sandbox, const std::string &file, co
 // Strip markdown code fences from source text (for TOOL:WRITE).
 //
 std::string strip_code_fences(const std::string &filename, const std::string &src);
+
+//
+// Sanitize a tool name: strip <function= prefix and trailing > if present.
+// Handles models that emit OpenAI-style function call tags.
+//
+std::string sanitize_tool_name(const std::string &op);
+
+//
+// Extract the tool call from a model output buffer.
+// Handles: trailing content after HALI_END_TOOL, multiple tool calls in one buffer.
+// Returns the clean tool call string (without HALI_END_TOOL delimiter).
+//
+std::string extract_tool_call(const std::string &buffer);
+
+//
+// Strip a trailing </function> tag (and surrounding whitespace) from a tool
+// call string. Handles models that emit OpenAI-style function call wrappers.
+//
+void strip_function_close(std::string &tool);
+
+//
+// Strip a trailing '>' character from an argument string. Handles the case
+// where a model emits <function=TOOL:NAME arg> and the '>' lands on the arg.
+//
+void strip_gt_remnant(std::string &arg);
 
 //
 // Shared constants

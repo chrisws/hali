@@ -490,7 +490,10 @@ std::string Agent::process_tool(const std::string &cmd) {
     ToolArgs ta = split_tool_args(rest);
     arg1 = ta.arg1;
     arg2 = ta.arg2;
+    strip_gt_remnant(arg1);
   }
+
+  op = sanitize_tool_name(op);
 
   auto it = tools_.find(op);
   if (it == tools_.end()) {
@@ -508,19 +511,9 @@ std::string Agent::process_tool(const std::string &cmd) {
 void Agent::invoke_tool(const std::string &buffer, const std::string_view template_str) {
   static constexpr std::string KV_START = "[KV-INFO]";
   static constexpr std::string KV_END = "[/KV-INFO]";
-  static const std::string_view END_TOOL = "\nHALI_END_TOOL";
   static const std::string TOOL_RESULT = "HALI_TOOL_RESULT: ";
 
-  std::string tool;
-  if (const auto pos = buffer.rfind(END_TOOL); pos != std::string::npos) {
-    tool = buffer.substr(0, pos);
-    const auto endTool = buffer.substr(pos);
-    if (endTool.length() > END_TOOL.length()) {
-      log_write(LEVEL_DEBUG, "agent", "ERROR: trailing delimiter: [%s]", endTool.c_str());
-    }
-  } else {
-    tool = buffer;
-  }
+  std::string tool = extract_tool_call(buffer);
 
   // strip any final [KV-INFO] ... [/KV-INFO] mistakenly added by the agent
   if (const auto kvEnd = tool.rfind(KV_END); kvEnd == (tool.length() - KV_END.length())) {

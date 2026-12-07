@@ -197,18 +197,28 @@ std::string tool_append(const std::string &path, const std::string &data) {
     }
   }
 
+  // Read the current file contents once; reused for the separator decision
+  // below and for brace-balance validation.
+  std::string existing;
+  if (fs::exists(p)) {
+    std::ifstream in(path, std::ios::binary);
+    if (in) {
+      existing.assign((std::istreambuf_iterator<char>(in)),
+                      std::istreambuf_iterator<char>());
+    }
+  }
+
+  // Glue-free append: when the file already has content but does not end in a
+  // newline, terminate the pending line first so the appended text starts on a
+  // fresh line instead of being concatenated onto the previous one.
+  if (!existing.empty() && !write_data.empty() && existing.back() != '\n') {
+    write_data.insert(write_data.begin(), '\n');
+  }
+
   // For brace languages, validate the *resulting* file (existing + append)
   // rather than the appended chunk in isolation. This allows appending
   // closing braces that match openers already in the file.
   if (isBraceLanguage(p) && !skip_balance) {
-    std::string existing;
-    if (fs::exists(p)) {
-      std::ifstream in(path, std::ios::binary);
-      if (in) {
-        existing.assign((std::istreambuf_iterator<char>(in)),
-                        std::istreambuf_iterator<char>());
-      }
-    }
     if (!isBalanced(existing + write_data)) {
       return "ERROR: resulting file would have unbalanced braces";
     }

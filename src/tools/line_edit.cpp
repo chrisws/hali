@@ -22,6 +22,52 @@ namespace fs = std::filesystem;
 
 static std::vector<std::string> g_buffer;
 
+// Provenance for the clipboard buffer: which file and line range the buffered
+// lines came from. Only copy/cut populate it; buffer_clear() resets it. paste()
+// reports it so a stale buffer is visible instead of silently reported as OK.
+struct ClipProvenance {
+  std::string source;
+  int start = 0;
+  int end = 0;
+};
+
+static ClipProvenance g_provenance;
+
+// Load the clipboard with lines taken from source[start..end].
+// Line numbers are 1-based and inclusive. Only the requested slice is
+// buffered; the loop is clamped to the file size so a caller that passes a
+// stale range cannot read past the end of 'lines'.
+static void buffer_load(const std::string &source, int start, int end,
+                        const std::vector<std::string> &lines) {
+  g_buffer.clear();
+  g_provenance.source = source;
+  g_provenance.start = start;
+  g_provenance.end = end;
+  for (int i = start; i <= end && i <= (int)lines.size(); ++i) {
+    g_buffer.push_back(lines[i - 1]);
+  }
+}
+
+// Drop both the buffered lines and their provenance.
+static void buffer_clear() {
+  g_buffer.clear();
+  g_provenance.source.clear();
+  g_provenance.start = 0;
+  g_provenance.end = 0;
+}
+
+// Human-readable origin of the buffered lines, for paste()'s output.
+static std::string buffer_provenance() {
+  if (g_provenance.source.empty()) {
+    return "unknown source";
+  }
+  if (g_provenance.start == g_provenance.end) {
+    return g_provenance.source + " line " + std::to_string(g_provenance.start);
+  }
+  return g_provenance.source + " lines " + std::to_string(g_provenance.start) +
+         "-" + std::to_string(g_provenance.end);
+}
+
 //
 // Static helpers
 //
@@ -63,7 +109,66 @@ static std::string show_context(const std::vector<std::string> &lines,
   return out;
 }
 
-// Parse "file start,end" from a2. Returns false on error.
+// Parse an unsigned integer token. Returns false and fills 'err' for anything
+// that is not purely decimal digits. std::stoi is deliberately avoided here:
+// it throws std::invalid_argument on garbage and std::out_of_range on overflow,
+// and every caller below is expected to report an error string instead of
+// letting the exception escape into the tool dispatch layer.
+static bool parse_int_token(const std::string &tok, int &value, std::string &err) {
+  if (tok.empty() || tok.front() == '+' || tok.front() == '-') {
+    err = "expected a line number";
+    return false;
+  }
+  long long v = 0;
+  for (char c : tok) {
+    if (c < '0' || c > '9') {
+      err = "expected a line number";
+      return false;
+    }
+    v = v * 10 + (c - '0');
+    if (v > 2147483647LL) {
+      err = "line number is too large";
+      return false;
+    }
+  }
+  value = (int)v;
+  return true;
+}
+
+// Parse a positional line token: either "N" (a single line) or "N,M" (an
+// inclusive range). A bare N sets end = start, so callers can treat both forms
+// through one code path. This is what lets every subcommand accept "4" as well
+// as "4,4" without breaking any existing caller.
+static bool parse_line_token(const std::string &tok, int &start, int &end,
+                             std::string &err) {
+  auto comma = tok.find(',');
+  if (comma == std::string::npos) {
+    if (!parse_int_token(tok, start, err)) {
+      err = "expected a line number, got '" + tok + "'";
+      return false;
+    }
+    end = start;
+    return true;
+  }
+  if (!parse_int_token(tok.substr(0, comma), start, err) ||
+      !parse_int_token(tok.substr(comma + 1), end, err)) {
+    err = "expected range start,end, got '" + tok + "'";
+    return false;
+  }
+  return true;
+}
+
+// "line 4" or "lines 3-7" - for messages that should read naturally for both
+// the single-line and range forms of an argument.
+static std::string range_label(int start, int end) {
+  if (start == end) {
+    return "line " + std::to_string(start);
+  }
+  return "lines " + std::to_string(start) + "-" + std::to_string(end);
+}
+
+// Parse "file <N|N,M>" from a2, for delete/copy/cut. A bare N selects that one
+// line; a comma-separated pair selects the inclusive range.
 static bool parse_file_range(const std::string &sandbox, const std::string &a2,
                              std::string &path, int &start, int &end,
                              std::string &err) {
@@ -85,20 +190,19 @@ static bool parse_file_range(const std::string &sandbox, const std::string &a2,
     return false;
   }
 
-  auto comma = range.find(',');
-  if (comma == std::string::npos) {
-    err = "ERROR: expected range start,end";
+  if (!parse_line_token(range, start, end, err)) {
+    err = "ERROR: " + err;
     return false;
   }
-  start = std::stoi(range.substr(0, comma));
-  end = std::stoi(range.substr(comma + 1));
   return true;
 }
 
-// Parse "file line content" from a2.
+// Parse "file <N|N,M> content" from a2, for write and insert. The line token
+// may name a single line or an inclusive range; 'content' is whatever follows
+// it, including any spaces.
 static bool parse_file_line_content(const std::string &sandbox, const std::string &a2,
-                                    std::string &path, int &line, std::string &content,
-                                    std::string &err) {
+                                    std::string &path, int &start, int &end,
+                                    std::string &content, std::string &err) {
   auto sp1 = a2.find(' ');
   if (sp1 == std::string::npos) {
     err = "ERROR: missing file argument";
@@ -112,8 +216,18 @@ static bool parse_file_line_content(const std::string &sandbox, const std::strin
     err = "ERROR: missing line number";
     return false;
   }
-  line = std::stoi(rest.substr(0, sp2));
+  if (!parse_line_token(rest.substr(0, sp2), start, end, err)) {
+    err = "ERROR: " + err;
+    return false;
+  }
   content = rest.substr(sp2 + 1);
+
+  // Strip a matching pair of surrounding double-quotes from the content.
+  // The agent emits quoted strings as a natural way to delimit the value;
+  // the quotes are not part of the intended line text.
+  if (content.size() >= 2 && content.front() == '"' && content.back() == '"') {
+    content = content.substr(1, content.size() - 2);
+  }
 
   path = utils::resolve_path(sandbox, file);
   if (!fs::exists(path)) {
@@ -127,7 +241,8 @@ static bool parse_file_line_content(const std::string &sandbox, const std::strin
   return true;
 }
 
-// Parse "file line" from a2 (for paste).
+// Parse "file line" from a2 (for paste). A paste position is inherently a
+// single line, so a range token is rejected rather than silently truncated.
 static bool parse_file_line(const std::string &sandbox, const std::string &a2,
                             std::string &path, int &line, std::string &err) {
   auto sp = a2.find(' ');
@@ -136,7 +251,6 @@ static bool parse_file_line(const std::string &sandbox, const std::string &a2,
     return false;
   }
   std::string file = a2.substr(0, sp);
-  line = std::stoi(a2.substr(sp + 1));
 
   path = utils::resolve_path(sandbox, file);
   if (!fs::exists(path)) {
@@ -145,6 +259,11 @@ static bool parse_file_line(const std::string &sandbox, const std::string &a2,
   }
   if (!utils::path_in_sandbox(sandbox, path)) {
     err = "ERROR: path outside sandbox";
+    return false;
+  }
+
+  if (!parse_int_token(a2.substr(sp + 1), line, err)) {
+    err = "ERROR: " + err;
     return false;
   }
   return true;
@@ -156,10 +275,11 @@ static bool parse_file_line(const std::string &sandbox, const std::string &a2,
 
 static std::string cmd_read(const std::string &sandbox, const std::string &a2) {
   std::string path;
+  std::string err;
   int start = 1, end = 0;
 
   if (a2.empty()) {
-    return "ERROR: usage: read <file> [start,end]";
+    return "ERROR: usage: read <file> [line | start,end]";
   }
 
   auto sp = a2.find(' ');
@@ -185,12 +305,10 @@ static std::string cmd_read(const std::string &sandbox, const std::string &a2) {
   }
 
   if (!range.empty()) {
-    auto comma = range.find(',');
-    if (comma == std::string::npos) {
-      return "ERROR: expected range start,end";
+    // A bare N names a single line; N,M names an inclusive range.
+    if (!parse_line_token(range, start, end, err)) {
+      return "ERROR: " + err;
     }
-    start = std::stoi(range.substr(0, comma));
-    end = std::stoi(range.substr(comma + 1));
     if (start < 1 || end > (int)lines.size() || start > end) {
       return "ERROR: range " + range + " out of bounds (file has " +
              std::to_string(lines.size()) + " lines)";
@@ -208,53 +326,71 @@ static std::string cmd_read(const std::string &sandbox, const std::string &a2) {
 
 static std::string cmd_write(const std::string &sandbox, const std::string &a2) {
   std::string path, content;
-  int line;
+  int start, end;
   std::string err;
 
-  if (!parse_file_line_content(sandbox, a2, path, line, content, err)) {
+  if (!parse_file_line_content(sandbox, a2, path, start, end, content, err)) {
     return err;
   }
 
   auto lines = read_file_lines(path);
-  if (line < 1 || line > (int)lines.size()) {
-    return "ERROR: line " + std::to_string(line) + " out of range (1-" +
+  if (start < 1 || end > (int)lines.size() || start > end) {
+    return "ERROR: " + range_label(start, end) + " out of range (1-" +
            std::to_string(lines.size()) + ")";
   }
 
-  lines[line - 1] = content;
+  // A bare line number replaces that one line, exactly as before. A range
+  // collapses start..end into the single supplied line of content.
+  if (start == end) {
+    lines[start - 1] = content;
+  } else {
+    lines.erase(lines.begin() + (start - 1), lines.begin() + end);
+    lines.insert(lines.begin() + (start - 1), content);
+  }
+
   if (!write_file_lines(path, lines)) {
     return "ERROR: failed to write file";
   }
 
   std::string file = fs::path(path).filename().string();
-  std::string out = "OK: replaced line " + std::to_string(line) + " in " + file + "\n";
-  out += show_context(lines, line, line);
+  int count = end - start + 1;
+  // Keep the single-line wording byte-identical to the old message; only the
+  // new range form gains a count.
+  std::string out = (count == 1 ? "OK: replaced line " + std::to_string(start)
+                                : "OK: replaced " + std::to_string(count) +
+                                      " lines " + std::to_string(start) +
+                                      "-" + std::to_string(end)) +
+                    " in " + file + "\n";
+  out += show_context(lines, start, end);
   return out;
 }
 
 static std::string cmd_insert(const std::string &sandbox, const std::string &a2) {
   std::string path, content;
-  int line;
+  int start, end;
   std::string err;
 
-  if (!parse_file_line_content(sandbox, a2, path, line, content, err)) {
+  if (!parse_file_line_content(sandbox, a2, path, start, end, content, err)) {
     return err;
   }
 
   auto lines = read_file_lines(path);
-  if (line < 1 || line > (int)lines.size() + 1) {
-    return "ERROR: line " + std::to_string(line) + " out of range (1-" +
+  // An insert happens at one position, so a range token just anchors on its
+  // start. The upper bound is size+1 because appending after the last line is
+  // a valid insertion point.
+  if (start < 1 || start > (int)lines.size() + 1) {
+    return "ERROR: line " + std::to_string(start) + " out of range (1-" +
            std::to_string(lines.size() + 1) + ")";
   }
 
-  lines.insert(lines.begin() + (line - 1), content);
+  lines.insert(lines.begin() + (start - 1), content);
   if (!write_file_lines(path, lines)) {
     return "ERROR: failed to write file";
   }
 
   std::string file = fs::path(path).filename().string();
-  std::string out = "OK: inserted at line " + std::to_string(line) + " in " + file + "\n";
-  out += show_context(lines, line, line);
+  std::string out = "OK: inserted at line " + std::to_string(start) + " in " + file + "\n";
+  out += show_context(lines, start, start);
   return out;
 }
 
@@ -305,12 +441,9 @@ static std::string cmd_copy(const std::string &sandbox, const std::string &a2) {
            " out of bounds (file has " + std::to_string(lines.size()) + " lines)";
   }
 
-  g_buffer.clear();
-  for (int i = start; i <= end; ++i) {
-    g_buffer.push_back(lines[i - 1]);
-  }
-
   std::string file = fs::path(path).filename().string();
+  buffer_load(file, start, end, lines);
+
   return "OK: copied " + std::to_string(g_buffer.size()) + " line(s) from " +
          file + " (lines " + std::to_string(start) + "-" + std::to_string(end) + ")";
 }
@@ -330,17 +463,13 @@ static std::string cmd_cut(const std::string &sandbox, const std::string &a2) {
            " out of bounds (file has " + std::to_string(lines.size()) + " lines)";
   }
 
-  g_buffer.clear();
-  for (int i = start; i <= end; ++i) {
-    g_buffer.push_back(lines[i - 1]);
-  }
+  std::string file = fs::path(path).filename().string();
+  buffer_load(file, start, end, lines);
 
   lines.erase(lines.begin() + (start - 1), lines.begin() + end);
   if (!write_file_lines(path, lines)) {
     return "ERROR: failed to write file";
   }
-
-  std::string file = fs::path(path).filename().string();
   std::string out = "OK: cut " + std::to_string(g_buffer.size()) + " line(s) from " +
                     file + " (lines " + std::to_string(start) + "-" + std::to_string(end) + ")\n";
   if (!lines.empty()) {
@@ -380,8 +509,9 @@ static std::string cmd_paste(const std::string &sandbox, const std::string &a2) 
 
   std::string file = fs::path(path).filename().string();
   int paste_end = line + (int)g_buffer.size() - 1;
-  std::string out = "OK: pasted " + std::to_string(g_buffer.size()) + " line(s) at line " +
-                    std::to_string(line) + " in " + file + "\n";
+  std::string out = "OK: pasted " + std::to_string(g_buffer.size()) + " line(s) from " +
+                    buffer_provenance() + " at line " + std::to_string(line) +
+                    " in " + file + "\n";
   out += show_context(lines, line, paste_end);
   return out;
 }
