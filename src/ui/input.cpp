@@ -206,6 +206,12 @@ void Input::build_mode_handlers() {
     return true;
   };
 
+  dispatch_["F3"] = [this](const InputEvent &, TuiContext &tui, std::string &) -> bool {
+    log_write(LEVEL_DEBUG, "input", "F3 key pressed (toggle stats screen)");
+    tui.toggle_stats();
+    return true;
+  };
+
   dispatch_["F12"] = [this](const InputEvent &, TuiContext &tui, std::string &) -> bool {
     log_write(LEVEL_DEBUG, "input", "F12 key pressed (toggle theme)");
     tui.toggle_theme();

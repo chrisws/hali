@@ -128,6 +128,7 @@ add_executable(hali_tests
   src/gui_test.cpp
   src/llama_iter_test.cpp
   src/line_edit_test.cpp
+  src/test_stats_screen.cpp
   src/pom_test.cpp
   src/security_scan_test.cpp
   src/file_ext_test.cpp

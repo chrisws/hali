@@ -95,6 +95,9 @@ struct Agent {
   void apply_generation_params() const;
   bool model_loaded() const { return model_loaded_; }
   const ModelMemoryInfo &last_mem_info() const { return cached_mem_info_; }
+  const UsageLog &usage_log() const { return usage_log_; }
+  const TurnState &turn_state() const { return turn_; }
+  double session_elapsed() const { return elapsed_seconds(); }
   void save_mtp_best_settings();
   void dump_usage_log(const std::string &path) const;
   void generate_badge(const std::string &sandbox);

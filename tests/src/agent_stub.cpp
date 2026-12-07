@@ -62,3 +62,7 @@ std::string Agent::restart() {
 }std::string Agent::rag_inspect() const {
   return "";
 }
+
+double Agent::elapsed_seconds() const {
+  return 0.0;
+}

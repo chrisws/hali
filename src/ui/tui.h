@@ -9,6 +9,7 @@
 #ifndef TUI_H
 #define TUI_H
 
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -486,6 +487,15 @@ class Tui final: TuiContext {
   // ── theme management ───────────────────────────────────────────────
   void toggle_theme() override;
 
+  // ── stats screen ───────────────────────────────────────────────────
+  void toggle_stats() override;
+  void set_stats_callback(std::function<void()> cb) { stats_callback_ = std::move(cb); }
+  bool stats_visible() const { return stats_visible_; }
+  notcurses *nc_handle() const { return nc_; }
+  ncplane *std_plane() const { return stdpl_; }
+  ncplane *modal_plane() const { return modal_plane_; }
+  const ColorTheme *active_theme() const { return theme_.get(); }
+
   private:
   // ── notcurses handles ──────────────────────────────────────────────
   notcurses *nc_;
@@ -555,6 +565,10 @@ class Tui final: TuiContext {
   // ── theme ─────────────────────────────────────────────────────────
   ThemeMode current_theme_;
   std::unique_ptr<ColorTheme> theme_;
+
+  // ── stats screen ──────────────────────────────────────────────────
+  bool stats_visible_ = false;
+  std::function<void()> stats_callback_;
 };
 
 

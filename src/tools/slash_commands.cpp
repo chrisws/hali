@@ -25,6 +25,8 @@
 #include "skills_generated.h"
 #include "knowledge.h"
 #include "slash_utils.h"
+#include "ui/stats_screen.h"
+#include "core/agent_utils.h"
 #include "util/shell_util.h"
 #include "util/logging.h"
 
@@ -605,6 +607,172 @@ static void slash_logcat(const std::string &rest, HaliConfig &cfg, Agent &agent,
 }
 
 //
+// /stats – print session statistics as formatted tables
+//
+static void slash_stats(const std::string &rest, HaliConfig &cfg, Agent &agent, Tui &tui) {
+  auto snap = StatsScreen::capture(agent, tui, cfg);
+
+  tui.append_line(ICON_SYS + "═══ STATS ═══  " + snap.captured_at);
+
+  // ── Model ──────────────────────────────────────────────────────────
+  tui.append_line("");
+  tui.append_line("Model");
+  {
+    std::string data = "Field|Value\n";
+    data += "name|" + snap.model_name + "\n";
+    data += "path|" + snap.model_path + "\n";
+    data += "ctx|" + std::to_string(snap.n_ctx) + "\n";
+    data += "batch|" + std::to_string(snap.n_batch) + "\n";
+    data += "gpu_layers|" + std::to_string(snap.n_gpu_layers) + "\n";
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%.2f", snap.temperature);
+    data += "temperature|" + std::string(buf) + "\n";
+    snprintf(buf, sizeof(buf), "%.2f", snap.top_p);
+    data += "top_p|" + std::string(buf) + "\n";
+    data += "top_k|" + std::to_string(snap.top_k) + "\n";
+    snprintf(buf, sizeof(buf), "%.2f", snap.min_p);
+    data += "min_p|" + std::string(buf) + "\n";
+    auto t = tool_table("10x2", data);
+    for (const auto &row : t.rows) {
+      tui.append_line(row);
+    }
+  }
+
+  // ── Memory ─────────────────────────────────────────────────────────
+  tui.append_line("");
+  tui.append_line("Memory");
+  {
+    std::string data = "Metric|Value\n";
+    char buf[128];
+    snprintf(buf, sizeof(buf), "%d / %d (%.1f%%)", snap.kv_used, snap.kv_total, snap.kv_percent);
+    data += std::string("KV Cache|") + buf + "\n";
+    snprintf(buf, sizeof(buf), "%.1f GB / %.1f GB (%.1f%%)",
+             (double)snap.vram_used / (1024.0*1024.0*1024.0),
+             (double)snap.vram_total / (1024.0*1024.0*1024.0),
+             snap.vram_percent);
+    data += std::string("VRAM|") + buf + "\n";
+    snprintf(buf, sizeof(buf), "%d GPU / %d CPU", snap.n_layers_gpu, snap.n_layers_cpu);
+    data += std::string("Layers|") + buf + "\n";
+    data += "Restart threshold|" + std::to_string(snap.kv_restart_threshold) + "%\n";
+    data += "Native max ctx|" + std::to_string(snap.native_max_ctx) + "\n";
+    auto t = tool_table("5x2", data);
+    for (const auto &row : t.rows) {
+      tui.append_line(row);
+    }
+  }
+
+  // ── Performance ────────────────────────────────────────────────────
+  tui.append_line("");
+  tui.append_line("Performance");
+  {
+    std::string data = "Metric|Value\n";
+    char buf[128];
+    snprintf(buf, sizeof(buf), "%.1f tok/s", snap.tokens_per_sec);
+    data += std::string("Speed|") + buf + "\n";
+    // session elapsed
+    double sec = snap.session_elapsed_sec;
+    int mins = (int)(sec / 60.0);
+    int secs = (int)(sec - mins * 60.0);
+    snprintf(buf, sizeof(buf), "%dm %02ds", mins, secs);
+    data += std::string("Session time|") + buf + "\n";
+    data += "Total tokens|" + std::to_string(snap.total_tokens) + "\n";
+    snprintf(buf, sizeof(buf), "%.1fs", snap.total_llm_ms / 1000.0);
+    data += std::string("LLM time|") + buf + "\n";
+    snprintf(buf, sizeof(buf), "%.1f%%", snap.peak_kv_pct);
+    data += std::string("Peak KV|") + buf + "\n";
+    auto t = tool_table("5x2", data);
+    for (const auto &row : t.rows) {
+      tui.append_line(row);
+    }
+  }
+
+  // ── Session ────────────────────────────────────────────────────────
+  tui.append_line("");
+  tui.append_line("Session");
+  {
+    std::string data = "Metric|Value\n";
+    data += "Turn|" + std::to_string(snap.turn_number) + "\n";
+    data += "Tool calls|" + std::to_string(snap.tool_calls) + "\n";
+    data += "Tool errors|" + std::to_string(snap.tool_errors) + "\n";
+    data += "Files read|" + std::to_string(snap.files_read) + "\n";
+    data += "Files written|" + std::to_string(snap.files_written) + "\n";
+    auto t = tool_table("5x2", data);
+    for (const auto &row : t.rows) {
+      tui.append_line(row);
+    }
+  }
+
+  // ── Recent Turns ───────────────────────────────────────────────────
+  if (!snap.recent_turns.empty()) {
+    tui.append_line("");
+    tui.append_line("Recent Turns");
+    {
+      int n = (int)snap.recent_turns.size();
+      std::string data = "#|tok/s|tokens|tools|err|kv%|latency\n";
+      for (const auto &tm : snap.recent_turns) {
+        char buf[128];
+        snprintf(buf, sizeof(buf), "%d|%.1f|%d|%d|%d|%.0f%%|%.1fs",
+                 tm.turn_number,
+                 tm.llm_latency_ms > 0 && tm.completion_tokens > 0
+                   ? (double)tm.completion_tokens / (tm.llm_latency_ms / 1000.0) : 0.0,
+                 tm.completion_tokens,
+                 tm.tool_call_count,
+                 tm.tool_error_count,
+                 tm.kv_usage_pct,
+                 tm.llm_latency_ms / 1000.0);
+        data += std::string(buf) + "\n";
+      }
+      auto t = tool_table(std::to_string(n + 1) + "x7", data);
+      for (const auto &row : t.rows) {
+        tui.append_line(row);
+      }
+    }
+  }
+
+  // ── Cumulative ─────────────────────────────────────────────────────
+  tui.append_line("");
+  tui.append_line("Cumulative (all sessions)");
+  {
+    std::string data = "Metric|Value\n";
+    data += "Turns|" + std::to_string(snap.cum_turns) + "\n";
+    data += "Tokens|" + std::to_string(snap.cum_tokens) + "\n";
+    data += "Tool calls|" + std::to_string(snap.cum_tool_calls) + "\n";
+    data += "Tool errors|" + std::to_string(snap.cum_tool_errors) + "\n";
+    auto t = tool_table("4x2", data);
+    for (const auto &row : t.rows) {
+      tui.append_line(row);
+    }
+  }
+
+  // ── Config ─────────────────────────────────────────────────────────
+  tui.append_line("");
+  tui.append_line("Config");
+  {
+    std::string data = "Setting|Value\n";
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s (max=%d, min=%d, p=%.2f, pos=%.2f, %s)",
+             snap.mtp_enabled ? "on" : "off",
+             snap.mtp_n_max, snap.mtp_n_min, snap.mtp_p_min,
+             snap.mtp_pos_threshold, snap.mtp_adaptive ? "adaptive" : "fixed");
+    data += std::string("MTP|") + buf + "\n";
+    snprintf(buf, sizeof(buf), "%s (ngram=%d, max_draft=%d)",
+             snap.suffix_enabled ? "on" : "off",
+             snap.suffix_ngram, snap.suffix_max_draft);
+    data += std::string("Suffix|") + buf + "\n";
+    data += "RAG DBs|" + std::to_string(snap.rag_db_count) + "\n";
+    data += "Knowledge files|" + std::to_string(snap.knowledge_file_count) + "\n";
+    data += "Sandbox|" + snap.sandbox + "\n";
+    data += "Session key|" + snap.session_key + "\n";
+    auto t = tool_table("6x2", data);
+    for (const auto &row : t.rows) {
+      tui.append_line(row);
+    }
+  }
+
+  tui.redraw_all();
+}
+
+//
 // Slash command dispatcher
 //
 void handle_slash(const std::string &input, HaliConfig &cfg, Agent &agent, Tui &tui) {
@@ -639,6 +807,10 @@ void handle_slash(const std::string &input, HaliConfig &cfg, Agent &agent, Tui &
       tui.append_line(ICON_SYS + line);
     }
     tui.redraw_all();
+    return;
+  }
+  if (verb == "/stats") {
+    slash_stats(rest, cfg, agent, tui);
     return;
   }
   if (verb == "/clear") {
@@ -745,6 +917,7 @@ const std::vector<SlashCommand> &slash_commands() {
     {"/embed",    "[path]",            "load an embedding model (picker if no path)", "Model"},
     {"/rag",      "[path]",            "index file or directory (picker if no path)", "Model"},
     {"/memory",   "",                  "KV / VRAM / layer stats", "Model"},
+    {"/stats",    "",                  "full session statistics (tables)", "Model"},
     {"/clear",    "",                  "reset conversation", "Session"},
     {"/save",     "[file]",            "save chat transcript (plain text)", "Session"},
     {"/session",  "[file]",            "save structured session snapshot", "Session"},

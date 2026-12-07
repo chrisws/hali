@@ -147,3 +147,7 @@ std::string about_info() {
 void Tui::cleanup() {
   // no-op in tests
 }
+
+void Tui::toggle_stats() {
+  // no-op in tests
+}

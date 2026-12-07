@@ -28,6 +28,7 @@
 #include "core/run_allowed.h"
 #include "ui/ui_text.h"
 #include "ui/webview.h"
+#include "ui/stats_screen.h"
 #include "ui/icon.h"
 #include "ui/audio.h"
 #include "tools/slash_commands.h"
@@ -239,6 +240,13 @@ int main(int argc, char **argv) {
   } else {
     ui::no_model(tui);
   }
+
+  // ── Stats screen callback (F3) ────────────────────────────────────
+  tui.set_stats_callback([&]() {
+    auto snap = StatsScreen::capture(agent, tui, cfg);
+    StatsScreen::render(tui.nc_handle(), tui.modal_plane(), snap,
+                        *tui.active_theme());
+  });
 
   // ── Main loop ─────────────────────────────────────────────────────
   for (;;) {

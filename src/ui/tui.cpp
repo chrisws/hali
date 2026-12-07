@@ -113,6 +113,33 @@ void Tui::toggle_theme() {
   }
 }
 
+void Tui::toggle_stats() {
+  if (stats_visible_) {
+    // Hide: dismiss the popup and redraw
+    stats_visible_ = false;
+    dismiss_modal_popup();
+  } else if (stats_callback_) {
+    // Show: create a centered popup with 2-row/col margins
+    int margin = 2;
+    int pw = std::max(40, term_cols_ - 2 * margin);
+    int ph = std::max(20, term_rows_ - 2 * margin);
+    int py = std::max(0, (term_rows_ - ph) / 2);
+    int px = std::max(0, (term_cols_ - pw) / 2);
+
+    ncplane_options opts{};
+    opts.y = py; opts.x = px;
+    opts.rows = static_cast<unsigned>(ph);
+    opts.cols = static_cast<unsigned>(pw);
+    modal_plane_ = ncplane_create(stdpl_, &opts);
+    if (modal_plane_) {
+      draw_popup_box(modal_plane_, ph, pw);
+      stats_callback_();
+      stats_visible_ = true;
+    }
+  }
+  notcurses_render(nc_);
+}
+
 // Apply foreground (text) color to a plane
 void Tui::set_plane_fg(struct ncplane *pl, Color::ColorElement elem) const {
   const auto fg = theme_->get_color(elem);
