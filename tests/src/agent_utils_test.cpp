@@ -1696,6 +1696,22 @@ static void test_tool_call_sanitizer_sanitize() {
     ToolCallSanitizer::sanitize(s);
     assert(s == "TOOL:READ f.txt");
   }
+  // Prose before <function= tag (qwen35b.txt scenario)
+  {
+    std::string s = "Let me do them sequentially:\n<function=TOOL:LINE_EDIT show>";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:LINE_EDIT show");
+  }
+  // Prose with multiple lines before <function=
+  {
+    std::string s = "The tool error happened because I emitted two calls.\nRight — only one at a time.\n<function=TOOL:READ file.txt";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:READ file.txt");
+  }
+  // sanitize_name with embedded <function=
+  {
+    assert(ToolCallSanitizer::sanitize_name("prefix <function=TOOL:LIST>") == "TOOL:LIST");
+  }
 
   cout << "test_tool_call_sanitizer_sanitize passed" << endl;
 }

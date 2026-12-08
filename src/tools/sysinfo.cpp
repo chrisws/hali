@@ -75,15 +75,14 @@ static void count_text(const std::string &path, long &lines, long &words, long &
   const long MAX_BYTES = 10 * 1024 * 1024;
   long total = 0;
   bool prev_space = true;
-  bool saw_newline = false;
-  bool saw_text = false;
+  bool text_after_last_newline = false;
   char c;
   while (f.get(c) && total < MAX_BYTES) {
     total++;
     chars++;
     if (c == '\n') {
       lines++;
-      saw_newline = true;
+      text_after_last_newline = false;
       prev_space = true;
     } else if (std::isspace((unsigned char)c)) {
       prev_space = true;
@@ -92,13 +91,11 @@ static void count_text(const std::string &path, long &lines, long &words, long &
         words++;
       }
       prev_space = false;
-      saw_text = true;
+      text_after_last_newline = true;
     }
   }
-  // Words are counted in the loop above on each space->text transition, so no
-  // trailing increment is needed here. A file whose last byte is text but
-  // which has no trailing newline still ends with a line of its own.
-  if (saw_text && !saw_newline) {
+  // A file whose last byte is text (no trailing newline) still ends with a line.
+  if (text_after_last_newline) {
     lines++;
   }
 }

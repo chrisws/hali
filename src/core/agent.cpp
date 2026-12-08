@@ -639,8 +639,13 @@ bool Agent::run_turn(const std::string &user_message) {
       buffer += tok;
     }
 
-    if (auto skip = thinker.check_start(buffer); skip > 0) {
-      buffer = buffer.substr(skip);
+    auto sr = thinker.check_start(buffer);
+    if (sr.found) {
+      if (!sr.prefix.empty()) {
+        last_response_ += sr.prefix;
+        tui_.append_token(sr.prefix);
+      }
+      buffer = buffer.substr(sr.pos + sr.tag_len);
     }
 
     auto er = thinker.check_end(buffer);

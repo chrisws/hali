@@ -61,6 +61,12 @@ std::string Agent::handle_file_write(const std::string &tool_name,
   if (!utils::path_in_sandbox(cfg_.sandbox_, path)) {
     return "ERROR: path outside sandbox";
   }
+  // Mechanical overwrite prompt: always ask when file exists (except session file)
+  if (tool_name == "writing" && fs::exists(path) &&
+      !utils::ends_with(path, SESSION_MD) &&
+      !tui_.confirm_dialog(std::format("File {} already exists. Overwrite?", path))) {
+    return "ERROR: overwrite cancelled by user";
+  }
   if (do_permission && cfg_.permission_prompt_ &&
       !tui_.confirm_dialog(std::format("Allow model to write {}?", path))) {
     return "ERROR: action prevented by user";

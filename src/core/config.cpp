@@ -539,8 +539,8 @@ std::string HaliConfig::prompt_core() const {
     "- Flags: --recursive --line-numbers --context=<n> --include=<glob> --files-only --name --lines=<start>,<end>\n"
     "- `--context=<n>` shows n lines before/after each match\n"
     "- `--lines=<start>,<end>` restricts search to a line range (like sed -n)\n"
-    "- `--name` glob-matches the whole filename (`*`, `?`, `[...]`); `single` does\n"
-    "  not match `single.txt`, so use `single*` or `*.txt` instead\n\n"
+    "- `--name` glob-matches the filename (`*`, `?`, `[...]`); a bare pattern with no\n"
+    "  glob chars acts as a prefix match, so `single` matches `single.txt`\n\n"
 
     "## TOOL:TABLE Rules\n"
     "- ALWAYS use TOOL:TABLE when presenting tabular data (comparisons, columnar lists, summaries with 2+ columns)\n"
@@ -663,7 +663,6 @@ std::string HaliConfig::prompt_file_ops() {
     "Use TOOL:WRITE only if explicitly requested. Prefer TOOL:APPEND or TOOL:PATCH\n"
     "- Write complete and valid content\n"
     "- Do not overwrite without clear intent\n"
-    "- Use TOOL:PERMISSION before overwriting an existing file\n"
     "- Format: TOOL:WRITE <filename> <complete file content>\n"
     "- Content inside a ``` fence is unwrapped; the fence lines are dropped\n"
     "- For non-code files a matching outer wrapper and leading/trailing whitespace\n"

@@ -230,10 +230,11 @@ void ToolCallSanitizer::strip_artifact_tags(std::string &s) {
   }
   s = cleaned;
 }
-
 void ToolCallSanitizer::sanitize(std::string &tool) {
-  if (tool.rfind("<function=", 0) == 0) {
-    tool = tool.substr(10);
+  // Find the last <function= tag anywhere in the string (not just at pos 0).
+  // Models may emit prose before the tag; we discard everything before it.
+  if (const auto pos = tool.rfind("<function="); pos != std::string::npos) {
+    tool = tool.substr(pos + 10);
   }
   strip_artifact_tags(tool);
   if (!tool.empty() && tool.back() == '>') {
@@ -241,11 +242,10 @@ void ToolCallSanitizer::sanitize(std::string &tool) {
   }
   tool = utils::trim(tool);
 }
-
 std::string ToolCallSanitizer::sanitize_name(const std::string &op) {
   std::string result = op;
-  if (result.rfind("<function=", 0) == 0) {
-    result = result.substr(10);
+  if (const auto pos = result.rfind("<function="); pos != std::string::npos) {
+    result = result.substr(pos + 10);
   }
   if (!result.empty() && result.back() == '>') {
     result.pop_back();
@@ -462,6 +462,8 @@ SearchFlags parse_search_flags(const std::string &flags_str) {
     } else if (token == "--files-only") {
       f.files_only = true;
     } else if (token == "--name") {
+      f.name = true;
+    } else if (token.rfind("--name=", 0) == 0) {
       f.name = true;
     } else if (token.rfind("--include=", 0) == 0) {
       std::string val = token.substr(10);
@@ -734,7 +736,12 @@ std::string tool_search(const std::string &sandbox, const std::string &pattern, 
   for (const auto &file : files) {
     if (flags.name) {
       std::string filename = fs::path(file).filename().string();
-      if (local_glob_match(filename, pattern)) {
+      // If pattern has no glob chars, treat as prefix match (append *)
+      std::string name_pat = pattern;
+      if (name_pat.find_first_of("*?[]") == std::string::npos) {
+        name_pat += "*";
+      }
+      if (local_glob_match(filename, name_pat)) {
         total_count++;
         oss << file << "\n";
       }
@@ -991,9 +998,10 @@ std::string ThinkParser::assemble_tag(const std::vector<std::string> &tokens, si
   return tag;
 }
 
-size_t ThinkParser::check_start(const std::string &buffer) {
+ThinkParser::StartResult ThinkParser::check_start(const std::string &buffer) {
+  StartResult r;
   if (mode_ == Think) {
-    return 0;
+    return r;
   }
   static const std::vector<std::string> tags = {
     "<think>",
@@ -1002,12 +1010,17 @@ size_t ThinkParser::check_start(const std::string &buffer) {
     "<|think|>"
   };
   for (const auto &tag : tags) {
-    if (buffer.rfind(tag, 0) == 0) {
+    auto pos = buffer.find(tag);
+    if (pos != std::string::npos) {
+      r.found = true;
+      r.pos = pos;
+      r.tag_len = tag.size();
+      r.prefix = buffer.substr(0, pos);
       mode_ = Think;
-      return tag.size();
+      return r;
     }
   }
-  return 0;
+  return r;
 }
 
 ThinkParser::EndResult ThinkParser::check_end(const std::string &buffer) {

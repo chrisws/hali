@@ -164,11 +164,16 @@ public:
     std::string thought;
     bool clear_buffer = false;
   };
+  struct StartResult {
+    bool found = false;
+    size_t pos = 0;
+    size_t tag_len = 0;
+    std::string prefix;
+  };
 
   ThinkParser(bool thinking_enabled, bool is_gemma_4 = false);
-
-  // Returns tag length if buffer starts with a think-open tag (transitions Init→Think), else 0.
-  size_t check_start(const std::string &buffer);
+  // Returns StartResult if buffer contains a think-open tag (transitions Init to Think).
+  StartResult check_start(const std::string &buffer);
 
   // Returns EndResult if buffer contains a think-close tag (transitions Think→Thunk).
   EndResult check_end(const std::string &buffer);
