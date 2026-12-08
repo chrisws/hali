@@ -752,24 +752,13 @@ static void test_tool_write_multiline() {
   cout << "test_tool_write_multiline passed" << endl;
 }
 
-// Test tool_append with new file
+
+// Test tool_append with non-existent file (should error)
 static void test_tool_append_new_file() {
   string test_file = "/tmp/test_append_new.cpp";
-  string content = "int main() { return 0; }";
-
-  string result = tool_append(test_file, content);
-  assert(result == "OK: appended to " + test_file);
-
-  // Verify file was created with correct content
-  ifstream in(test_file);
-  string file_content((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
-  in.close();
-
-  assert(file_content == content);
-
-  // Clean up
   remove(test_file.c_str());
-
+  string result = tool_append(test_file, "hello");
+  assert(result == "ERROR: file not found: " + test_file);
   cout << "test_tool_append_new_file passed" << endl;
 }
 
@@ -801,6 +790,37 @@ static void test_tool_append_existing_file() {
   cout << "test_tool_append_existing_file passed" << endl;
 }
 
+
+// Test list_dir with non-existent directory
+static void test_list_dir_missing() {
+  string result = list_dir("/tmp/nonexistent_dir_xyz");
+  assert(result.find("ERROR") == 0);
+  cout << "test_list_dir_missing passed" << endl;
+}
+// Test make_dir with existing directory
+static void test_make_dir_existing() {
+  string dir = "/tmp/test_mkdir_existing";
+  remove(dir.c_str());
+  make_dir(dir);
+  string result = make_dir(dir);
+  assert(result.find("already exists") != string::npos);
+  remove(dir.c_str());
+  cout << "test_make_dir_existing passed" << endl;
+}
+// Test tool_move with non-existent parent directory
+static void test_move_parent_missing() {
+  string src = "/tmp/test_move_src.txt";
+  string dst = "/tmp/nonexistent_parent_xyz/file.txt";
+  {
+    ofstream f(src);
+    f << "test";
+    f.close();
+  }
+  string result = tool_move(src, dst);
+  assert(result.find("ERROR") == 0);
+  remove(src.c_str());
+  cout << "test_move_parent_missing passed" << endl;
+}
 // Forward declaration for the IO test suite (file_test_io.cpp)
 void file_test_io();
 
@@ -836,6 +856,9 @@ void file_test() {
 
   test_tool_append_new_file();
   test_tool_append_existing_file();
+  test_list_dir_missing();
+  test_make_dir_existing();
+  test_move_parent_missing();
 
   test_empty_input();
   test_simple_exchange();

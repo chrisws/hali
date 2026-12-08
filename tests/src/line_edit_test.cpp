@@ -12,6 +12,7 @@
 #include <fstream>
 #include <filesystem>
 #include <sstream>
+#include <cctype>
 
 #include "line_edit.h"
 
@@ -185,6 +186,23 @@ static void test_write_out_of_range() {
   assert(result.find("out of range") != string::npos);
   teardown_sandbox();
 }
+// An empty file has no lines to replace. The old code reported "out of range
+// (1-0)" which describes a range of negative width; the fix says plainly that
+// the file is empty.
+static void test_write_empty_file() {
+  setup_sandbox();
+  {
+    ofstream out(SANDBOX + "/empty.txt");
+    // 0-byte file
+  }
+
+  string result = line_edit_exec(SANDBOX, "write", "empty.txt 1 hello");
+  assert(result.find("ERROR") == 0);
+  assert(result.find("empty") != string::npos);
+  // The nonsensical "(1-0)" range must not appear.
+  assert(result.find("(1-0)") == string::npos);
+  teardown_sandbox();
+}
 
 static void test_write_returns_context() {
   setup_sandbox();
@@ -289,6 +307,30 @@ static void test_delete_out_of_range() {
 
   string result = line_edit_exec(SANDBOX, "delete", "pom.xml 1,99");
   assert(result.find("ERROR") == 0);
+  teardown_sandbox();
+}
+// After deleting a line, the context window should show at most 5 numbered
+// lines (the centre position ± 2). A previous bug double-padded the range,
+// producing 8 lines.
+static void test_delete_context_window_size() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  // Delete line 6 from the 12-line file.
+  string result = line_edit_exec(SANDBOX, "delete", "pom.xml 6");
+  assert(result.find("OK") == 0);
+
+  // Count numbered lines in the output (format: "   N: content").
+  int numbered = 0;
+  istringstream ss(result);
+  string line;
+  while (getline(ss, line)) {
+    if (line.size() >= 6 && isdigit(line[0]) && isdigit(line[1]) &&
+        isdigit(line[2]) && isdigit(line[3]) && line[4] == ':') {
+      numbered++;
+    }
+  }
+  assert(numbered <= 5);
   teardown_sandbox();
 }
 
@@ -720,6 +762,18 @@ static void test_invalid_range_token() {
   assert(count_lines(SANDBOX + "/pom.xml") == 12);
   teardown_sandbox();
 }
+// parse_int_token quotes the rejected token, so "paste pom.xml abc" must
+// report 'abc' in the error message, not just a bare "expected a line number".
+static void test_paste_error_includes_token() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  string result = line_edit_exec(SANDBOX, "paste", "pom.xml abc");
+  assert(result.find("ERROR") == 0);
+  // The error must name the offending token.
+  assert(result.find("'abc'") != string::npos);
+  teardown_sandbox();
+}
 
 static void test_huge_line_number_rejected() {
   setup_sandbox();
@@ -728,6 +782,58 @@ static void test_huge_line_number_rejected() {
   // 99999999999 overflows a 32-bit int; it must be reported, not truncated.
   string result = line_edit_exec(SANDBOX, "delete", "pom.xml 99999999999");
   assert(result.find("ERROR") == 0);
+  teardown_sandbox();
+}
+
+//
+// missing-argument diagnostics
+//
+
+// Each parser used to blame the file whenever the file token was present but a
+// later argument was not, which sent callers off to "fix" the wrong token. The
+// message must name the argument that is actually missing.
+static void test_missing_line_range_message() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  // A bare filename supplies the file, so the omission is the line range.
+  assert(line_edit_exec(SANDBOX, "copy", "pom.xml").find("missing line range") != string::npos);
+  assert(line_edit_exec(SANDBOX, "cut", "pom.xml").find("missing line range") != string::npos);
+  assert(line_edit_exec(SANDBOX, "delete", "pom.xml").find("missing line range") != string::npos);
+
+  // With no argument at all the file really is the omission.
+  assert(line_edit_exec(SANDBOX, "copy", "").find("missing file argument") != string::npos);
+
+  assert(count_lines(SANDBOX + "/pom.xml") == 12);
+  teardown_sandbox();
+}
+
+static void test_missing_line_number_message() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  // Same for write/insert/paste: the line number is what's missing.
+  assert(line_edit_exec(SANDBOX, "write", "pom.xml").find("missing line number") != string::npos);
+  assert(line_edit_exec(SANDBOX, "insert", "pom.xml").find("missing line number") != string::npos);
+  assert(line_edit_exec(SANDBOX, "paste", "pom.xml").find("missing line number") != string::npos);
+
+  assert(line_edit_exec(SANDBOX, "write", "").find("missing file argument") != string::npos);
+  assert(line_edit_exec(SANDBOX, "paste", "").find("missing file argument") != string::npos);
+
+  assert(count_lines(SANDBOX + "/pom.xml") == 12);
+  teardown_sandbox();
+}
+
+static void test_missing_line_content_message() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+  string before = read_test_file(SANDBOX + "/pom.xml");
+
+  // A line number on its own leaves the value to write unaccounted for.
+  assert(line_edit_exec(SANDBOX, "write", "pom.xml 4").find("missing line content") != string::npos);
+  assert(line_edit_exec(SANDBOX, "insert", "pom.xml 4").find("missing line content") != string::npos);
+
+  assert(read_test_file(SANDBOX + "/pom.xml") == before);
   teardown_sandbox();
 }
 
@@ -743,6 +849,7 @@ void line_edit_test() {
   RUN_TEST(test_write_strips_surrounding_quotes);
   RUN_TEST(test_write_unquoted_content_unchanged);
   RUN_TEST(test_write_out_of_range);
+  RUN_TEST(test_write_empty_file);
   RUN_TEST(test_write_returns_context);
   RUN_TEST(test_insert_before_line);
   RUN_TEST(test_insert_at_end);
@@ -750,6 +857,7 @@ void line_edit_test() {
   RUN_TEST(test_delete_single_line);
   RUN_TEST(test_delete_range);
   RUN_TEST(test_delete_out_of_range);
+  RUN_TEST(test_delete_context_window_size);
   RUN_TEST(test_copy_and_paste);
   RUN_TEST(test_cut_and_paste);
   RUN_TEST(test_copy_buffers_only_requested_range);
@@ -772,7 +880,11 @@ void line_edit_test() {
   RUN_TEST(test_write_single_line_unchanged);
   RUN_TEST(test_insert_before_range_start);
   RUN_TEST(test_invalid_range_token);
+  RUN_TEST(test_paste_error_includes_token);
   RUN_TEST(test_huge_line_number_rejected);
+  RUN_TEST(test_missing_line_range_message);
+  RUN_TEST(test_missing_line_number_message);
+  RUN_TEST(test_missing_line_content_message);
 
   cout << "\n=== All TOOL:LINE_EDIT tests completed ===\n";
 }

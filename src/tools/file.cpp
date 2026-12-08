@@ -184,7 +184,12 @@ std::string tool_append(const std::string &path, const std::string &data) {
   }
   fs::path p(path);
 
-  // Check for --no-balance-check flag (allows incremental building)
+
+  // File must already exist
+  if (!fs::exists(p)) {
+    return "ERROR: file not found: " + path;
+  }
+  // Check for
   bool skip_balance = data.find("--no-balance-check") != std::string::npos;
   std::string write_data = data;
   if (skip_balance) {
@@ -200,7 +205,8 @@ std::string tool_append(const std::string &path, const std::string &data) {
   // Read the current file contents once; reused for the separator decision
   // below and for brace-balance validation.
   std::string existing;
-  if (fs::exists(p)) {
+
+  {
     std::ifstream in(path, std::ios::binary);
     if (in) {
       existing.assign((std::istreambuf_iterator<char>(in)),
@@ -224,11 +230,6 @@ std::string tool_append(const std::string &path, const std::string &data) {
     }
   }
 
-  // Create parent directories if needed
-  if (p.has_parent_path()) {
-    std::error_code ec;
-    fs::create_directories(p.parent_path(), ec);
-  }
 
   // Open file in append mode
   std::ofstream f(path, std::ios::binary | std::ios::app);
@@ -474,16 +475,8 @@ std::string tool_move(const std::string &src, const std::string &dst) {
     return "ERROR: destination already exists: " + dst;
   }
 
-  // Create parent directories for destination if needed
-  if (d.has_parent_path()) {
-    std::error_code ec;
-    fs::create_directories(d.parent_path(), ec);
-    if (ec) {
-      return "ERROR: cannot create destination directory: " + ec.message();
-    }
-  }
 
-  // Perform the move
+  if (d.has_parent_path() && !fs::exists(d.parent_path())) { return "ERROR: parent dir missing: " + d.parent_path().string(); }
   std::error_code ec;
   fs::rename(s, d, ec);
   if (ec) {
@@ -545,20 +538,27 @@ std::string read_file_range(const std::string &path, int start_line, int end_lin
 }
 
 //
-// make_dir - create a directory (and parents), returns true on success
+
+// make_dir - create a directory (and parents), returns result message
 //
-bool make_dir(const std::string &path) {
+
+std::string make_dir(const std::string &path) {
   try {
     std::filesystem::path p(path);
     if (fs::exists(p)) {
-      return true;
+
+      return "OK: already exists: " + path;
     }
     std::error_code ec;
-    return fs::create_directories(p, ec);
+
+
+    if (fs::create_directories(p, ec)) { return "OK: created " + path; }
+    return "ERROR: mkdir failed for " + path;
   }
   catch (const std::filesystem::filesystem_error &e) {
     log_write(LEVEL_DEBUG, "agent", "mkdir failed [%s]", e.what());
-    return false;
+
+    return "ERROR: mkdir failed for " + path;
   }
 }
 
@@ -566,10 +566,13 @@ bool make_dir(const std::string &path) {
 // list_dir - list directory contents, directories in [brackets]
 //
 std::string list_dir(const std::string &path) {
-  std::ostringstream oss;
   std::error_code ec;
-  for (const auto &e : fs::directory_iterator(path, ec)) {
-    if (ec) break;
+  auto it = fs::directory_iterator(path, ec);
+  if (ec) {
+    return "ERROR: no such directory: " + path;
+  }
+  std::ostringstream oss;
+  for (const auto &e : it) {
     std::string name = e.path().filename().string();
     if (name.empty() || name[0] == '.') continue;
     oss << (e.is_directory() ? "[" + name + "]" : name) << "\n";

@@ -15,13 +15,13 @@
 //
 // a1 = command (read|write|insert|delete|copy|cut|paste|show|clear)
 // a2 = arguments:
-//   read:   "file" or "file start,end"
-//   write:  "file line content"
-//   insert: "file line content"
-//   delete: "file start,end"
-//   copy:   "file start,end"
-//   cut:    "file start,end"
-//   paste:  "file line"
+//   read:   "file" or "file [line | start,end]"
+//   write:  "file [line | start,end] content"
+//   insert: "file [line | start,end] content"
+//   delete: "file [line | start,end]"
+//   copy:   "file [line | start,end]"
+//   cut:    "file [line | start,end]"
+//   paste:  "file line"  (always a single line; a range is rejected)
 //   show:   ""
 //   clear:  ""
 //

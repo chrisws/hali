@@ -109,20 +109,31 @@ static std::string show_context(const std::vector<std::string> &lines,
   return out;
 }
 
+// Quote a rejected token so the caller can see exactly what it supplied.
+// parse_int_token uses this for malformed input. Overflow gets its own, more
+// specific wording, and no caller may replace it with a generic message.
+static std::string bad_line_number(const std::string &tok) {
+  return "expected a line number, got '" + tok + "'";
+}
 // Parse an unsigned integer token. Returns false and fills 'err' for anything
 // that is not purely decimal digits. std::stoi is deliberately avoided here:
 // it throws std::invalid_argument on garbage and std::out_of_range on overflow,
 // and every caller below is expected to report an error string instead of
 // letting the exception escape into the tool dispatch layer.
+//
+// The malformed-input message always names the token. That way a caller can
+// simply prefix "ERROR: " to what it gets back instead of rewriting the text,
+// which is how a useful "too large" diagnostic used to be overwritten by a
+// generic "expected a line number".
 static bool parse_int_token(const std::string &tok, int &value, std::string &err) {
   if (tok.empty() || tok.front() == '+' || tok.front() == '-') {
-    err = "expected a line number";
+    err = bad_line_number(tok);
     return false;
   }
   long long v = 0;
   for (char c : tok) {
     if (c < '0' || c > '9') {
-      err = "expected a line number";
+      err = bad_line_number(tok);
       return false;
     }
     v = v * 10 + (c - '0');
@@ -143,19 +154,21 @@ static bool parse_line_token(const std::string &tok, int &start, int &end,
                              std::string &err) {
   auto comma = tok.find(',');
   if (comma == std::string::npos) {
+    // Pass the diagnostic straight through. parse_int_token already quotes the
+    // token it rejected, so rewriting the message here only served to hide the
+    // reason (notably the overflow warning for an oversized line number).
     if (!parse_int_token(tok, start, err)) {
-      err = "expected a line number, got '" + tok + "'";
       return false;
     }
     end = start;
     return true;
   }
-  if (!parse_int_token(tok.substr(0, comma), start, err) ||
-      !parse_int_token(tok.substr(comma + 1), end, err)) {
-    err = "expected range start,end, got '" + tok + "'";
+  // Each half is parsed separately so a failure names the half that failed
+  // rather than restating the whole range token.
+  if (!parse_int_token(tok.substr(0, comma), start, err)) {
     return false;
   }
-  return true;
+  return parse_int_token(tok.substr(comma + 1), end, err);
 }
 
 // "line 4" or "lines 3-7" - for messages that should read naturally for both
@@ -174,7 +187,8 @@ static bool parse_file_range(const std::string &sandbox, const std::string &a2,
                              std::string &err) {
   auto sp = a2.find(' ');
   if (sp == std::string::npos) {
-    err = "ERROR: missing file argument";
+    err = a2.empty() ? "ERROR: missing file argument"
+                     : "ERROR: missing line range";
     return false;
   }
   std::string file = a2.substr(0, sp);
@@ -203,9 +217,11 @@ static bool parse_file_range(const std::string &sandbox, const std::string &a2,
 static bool parse_file_line_content(const std::string &sandbox, const std::string &a2,
                                     std::string &path, int &start, int &end,
                                     std::string &content, std::string &err) {
+  // Distinguish "no file at all" from "file given but no line" so the message
+  // points at the argument that is actually missing.
   auto sp1 = a2.find(' ');
   if (sp1 == std::string::npos) {
-    err = "ERROR: missing file argument";
+    err = a2.empty() ? "ERROR: missing file argument" : "ERROR: missing line number";
     return false;
   }
   std::string file = a2.substr(0, sp1);
@@ -213,7 +229,7 @@ static bool parse_file_line_content(const std::string &sandbox, const std::strin
 
   auto sp2 = rest.find(' ');
   if (sp2 == std::string::npos) {
-    err = "ERROR: missing line number";
+    err = rest.empty() ? "ERROR: missing line number" : "ERROR: missing line content";
     return false;
   }
   if (!parse_line_token(rest.substr(0, sp2), start, end, err)) {
@@ -245,9 +261,11 @@ static bool parse_file_line_content(const std::string &sandbox, const std::strin
 // single line, so a range token is rejected rather than silently truncated.
 static bool parse_file_line(const std::string &sandbox, const std::string &a2,
                             std::string &path, int &line, std::string &err) {
+  // Same distinction as the other parsers: an empty argument means no file,
+  // but a bare filename means the line number is what's missing.
   auto sp = a2.find(' ');
   if (sp == std::string::npos) {
-    err = "ERROR: missing file argument";
+    err = a2.empty() ? "ERROR: missing file argument" : "ERROR: missing line number";
     return false;
   }
   std::string file = a2.substr(0, sp);
@@ -262,7 +280,10 @@ static bool parse_file_line(const std::string &sandbox, const std::string &a2,
     return false;
   }
 
-  if (!parse_int_token(a2.substr(sp + 1), line, err)) {
+  // parse_int_token quotes the rejected token itself, so "paste pom.xml abc"
+  // reports 'abc' rather than a bare "expected a line number".
+  const std::string tok = a2.substr(sp + 1);
+  if (!parse_int_token(tok, line, err)) {
     err = "ERROR: " + err;
     return false;
   }
@@ -333,7 +354,14 @@ static std::string cmd_write(const std::string &sandbox, const std::string &a2) 
     return err;
   }
 
+  std::string file = fs::path(path).filename().string();
   auto lines = read_file_lines(path);
+  // Writing replaces an existing line, so an empty file has nothing to replace
+  // and no valid target. Reporting "out of range (1-0)" would describe a range
+  // of negative width, so say plainly that the file is empty instead.
+  if (lines.empty()) {
+    return "ERROR: " + file + " is empty; cannot write " + range_label(start, end);
+  }
   if (start < 1 || end > (int)lines.size() || start > end) {
     return "ERROR: " + range_label(start, end) + " out of range (1-" +
            std::to_string(lines.size()) + ")";
@@ -352,7 +380,6 @@ static std::string cmd_write(const std::string &sandbox, const std::string &a2) 
     return "ERROR: failed to write file";
   }
 
-  std::string file = fs::path(path).filename().string();
   int count = end - start + 1;
   // Keep the single-line wording byte-identical to the old message; only the
   // new range form gains a count.
@@ -418,11 +445,11 @@ static std::string cmd_delete(const std::string &sandbox, const std::string &a2)
   std::string file = fs::path(path).filename().string();
   std::string out = "OK: deleted " + std::to_string(count) + " line(s) " +
                     std::to_string(start) + "-" + std::to_string(end) + " from " + file + "\n";
-  if (!lines.empty()) {
-    int ctx_start = std::max(1, start - 2);
-    int ctx_end = std::min((int)lines.size(), start + 1);
-    out += show_context(lines, ctx_start, ctx_end);
-  }
+  // show_context pads by 2 on each side itself, so give it one position to
+  // centre on, clamped into the shortened file. Padding the range a second time
+  // here widened the window from 5 lines to 8.
+  int pos = std::max(1, std::min(start, (int)lines.size()));
+  out += show_context(lines, pos, pos);
   return out;
 }
 
@@ -472,11 +499,10 @@ static std::string cmd_cut(const std::string &sandbox, const std::string &a2) {
   }
   std::string out = "OK: cut " + std::to_string(g_buffer.size()) + " line(s) from " +
                     file + " (lines " + std::to_string(start) + "-" + std::to_string(end) + ")\n";
-  if (!lines.empty()) {
-    int ctx_start = std::max(1, start - 2);
-    int ctx_end = std::min((int)lines.size(), start + 1);
-    out += show_context(lines, ctx_start, ctx_end);
-  }
+  // Same single-position centre as cmd_delete: show_context adds the padding,
+  // so pre-padding here would over-widen the window.
+  int pos = std::max(1, std::min(start, (int)lines.size()));
+  out += show_context(lines, pos, pos);
   return out;
 }
 
@@ -528,7 +554,9 @@ static std::string cmd_show() {
 }
 
 static std::string cmd_clear() {
-  g_buffer.clear();
+  // buffer_clear() drops the buffered lines and their provenance together, so a
+  // later operation can never report a source that is no longer buffered.
+  buffer_clear();
   return "Buffer cleared.";
 }
 

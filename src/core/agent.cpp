@@ -490,10 +490,10 @@ std::string Agent::process_tool(const std::string &cmd) {
     ToolArgs ta = split_tool_args(rest);
     arg1 = ta.arg1;
     arg2 = ta.arg2;
-    strip_gt_remnant(arg1);
+    ToolCallSanitizer::sanitize_arg(arg1);
   }
 
-  op = sanitize_tool_name(op);
+  op = ToolCallSanitizer::sanitize_name(op);
 
   auto it = tools_.find(op);
   if (it == tools_.end()) {

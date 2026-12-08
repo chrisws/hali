@@ -183,6 +183,83 @@ void strip_gt_remnant(std::string &arg) {
 }
 
 //
+// ToolCallSanitizer
+//
+
+void ToolCallSanitizer::strip_artifact_tags(std::string &s) {
+  // Fixed-length tags (closing and opening)
+  static const std::vector<std::string> fixed_tags = {
+    "</function>",
+    "</parameter>",
+    "</invoke>",
+    "<invoke>",
+  };
+
+  for (const auto &tag : fixed_tags) {
+    size_t pos;
+    while ((pos = s.find(tag)) != std::string::npos) {
+      s.erase(pos, tag.size());
+    }
+  }
+
+  // Variable-length opening tags: <parameter=name>
+  size_t pos;
+  while ((pos = s.find("<parameter=")) != std::string::npos) {
+    auto close = s.find('>', pos);
+    if (close != std::string::npos) {
+      s.erase(pos, close - pos + 1);
+    } else {
+      s.erase(pos);
+    }
+  }
+
+  // Collapse consecutive newlines left behind by tag removal
+  std::string cleaned;
+  cleaned.reserve(s.size());
+  bool prev_nl = false;
+  for (char c : s) {
+    if (c == '\n') {
+      if (!prev_nl) {
+        cleaned += c;
+        prev_nl = true;
+      }
+    } else {
+      cleaned += c;
+      prev_nl = false;
+    }
+  }
+  s = cleaned;
+}
+
+void ToolCallSanitizer::sanitize(std::string &tool) {
+  if (tool.rfind("<function=", 0) == 0) {
+    tool = tool.substr(10);
+  }
+  strip_artifact_tags(tool);
+  if (!tool.empty() && tool.back() == '>') {
+    tool.pop_back();
+  }
+  tool = utils::trim(tool);
+}
+
+std::string ToolCallSanitizer::sanitize_name(const std::string &op) {
+  std::string result = op;
+  if (result.rfind("<function=", 0) == 0) {
+    result = result.substr(10);
+  }
+  if (!result.empty() && result.back() == '>') {
+    result.pop_back();
+  }
+  return result;
+}
+
+void ToolCallSanitizer::sanitize_arg(std::string &arg) {
+  if (!arg.empty() && arg.back() == '>') {
+    arg.pop_back();
+  }
+}
+
+//
 // Extract the tool call from a model output buffer.
 // Handles: trailing content after HALI_END_TOOL, multiple tool calls in one buffer.
 //
@@ -213,7 +290,7 @@ std::string extract_tool_call(const std::string &buffer) {
   } else {
     tool = buffer;
   }
-  strip_function_close(tool);
+  ToolCallSanitizer::sanitize(tool);
   return tool;
 }
 

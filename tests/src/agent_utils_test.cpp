@@ -1632,6 +1632,150 @@ static void test_extract_tool_call_function_wrapper() {
 }
 
 //
+// ToolCallSanitizer::sanitize tests
+//
+
+static void test_tool_call_sanitizer_sanitize() {
+  // Clean string passes through unchanged
+  {
+    std::string s = "e1ea922dTOOL:LIST";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "e1ea922dTOOL:LIST");
+  }
+  // <function= prefix stripped
+  {
+    std::string s = "<function=TOOL:LIST";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:LIST");
+  }
+  // </function> removed
+  {
+    std::string s = "TOOL:LIST</function>";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:LIST");
+  }
+  // </parameter> removed
+  {
+    std::string s = "TOOL:READ file.txt\n</parameter>";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:READ file.txt");
+  }
+  // </invoke> removed
+  {
+    std::string s = "TOOL:READ file.txt\n</invoke>";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:READ file.txt");
+  }
+  // <parameter=name> removed
+  {
+    std::string s = "TOOL:WRITE file.txt <parameter=content>hello</parameter>";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:WRITE file.txt hello");
+  }
+  // Trailing > stripped
+  {
+    std::string s = "TOOL:LIST>";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:LIST");
+  }
+  // Multiple artifact tags
+  {
+    std::string s = "<function=TOOL:READ f.txt\n</parameter>\n</invoke>\n</function>";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:READ f.txt");
+  }
+  // Empty string
+  {
+    std::string s = "";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "");
+  }
+  // Whitespace cleanup after tag removal
+  {
+    std::string s = "TOOL:READ f.txt\n\n\n</parameter>\n\n</invoke>\n";
+    ToolCallSanitizer::sanitize(s);
+    assert(s == "TOOL:READ f.txt");
+  }
+
+  cout << "test_tool_call_sanitizer_sanitize passed" << endl;
+}
+
+//
+// ToolCallSanitizer::sanitize_name and sanitize_arg tests
+//
+
+static void test_tool_call_sanitizer_name_and_arg() {
+  // sanitize_name
+  assert(ToolCallSanitizer::sanitize_name("TOOL:LIST") == "TOOL:LIST");
+  assert(ToolCallSanitizer::sanitize_name("<function=TOOL:LIST") == "TOOL:LIST");
+  assert(ToolCallSanitizer::sanitize_name("TOOL:LIST>") == "TOOL:LIST");
+  assert(ToolCallSanitizer::sanitize_name("<function=TOOL:LIST>") == "TOOL:LIST");
+  assert(ToolCallSanitizer::sanitize_name("") == "");
+
+  // sanitize_arg
+  {
+    std::string a = "file.txt>";
+    ToolCallSanitizer::sanitize_arg(a);
+    assert(a == "file.txt");
+  }
+  {
+    std::string a = "file.txt";
+    ToolCallSanitizer::sanitize_arg(a);
+    assert(a == "file.txt");
+  }
+  {
+    std::string a = "";
+    ToolCallSanitizer::sanitize_arg(a);
+    assert(a == "");
+  }
+
+  cout << "test_tool_call_sanitizer_name_and_arg passed" << endl;
+}
+
+//
+// extract_tool_call with </parameter> and </invoke> tags
+//
+
+static void test_extract_tool_call_parameter_invoke() {
+  // </parameter> and </invoke> before HALI_END_TOOL
+  {
+    std::string buf = "e1ea922dTOOL:READ tests/CMakeLists.txt --lines=115,160\n"
+                      "</parameter>\n"
+                      "</invoke>\n"
+                      "HALI_END_TOOL";
+    std::string result = extract_tool_call(buf);
+    assert(result.find("</parameter>") == std::string::npos);
+    assert(result.find("</invoke>") == std::string::npos);
+    assert(result == "e1ea922dTOOL:READ tests/CMakeLists.txt --lines=115,160");
+  }
+  // Full Qwen wrapper: <function= ... </parameter> </invoke> </function>
+  {
+    std::string buf = "<function=TOOL:READ tests/CMakeLists.txt --lines=115,160\n"
+                      "</parameter>\n"
+                      "</invoke>\n"
+                      "HALI_END_TOOL\n"
+                      "</function>";
+    std::string result = extract_tool_call(buf);
+    assert(result.find("<function=") == std::string::npos);
+    assert(result.find("</parameter>") == std::string::npos);
+    assert(result.find("</invoke>") == std::string::npos);
+    assert(result.find("</function>") == std::string::npos);
+    assert(result == "TOOL:READ tests/CMakeLists.txt --lines=115,160");
+  }
+  // <parameter=...> opening tag
+  {
+    std::string buf = "e1ea922dTOOL:WRITE f.txt <parameter=content>hello world</parameter>\n"
+                      "HALI_END_TOOL";
+    std::string result = extract_tool_call(buf);
+    assert(result.find("<parameter=") == std::string::npos);
+    assert(result.find("</parameter>") == std::string::npos);
+    assert(result == "e1ea922dTOOL:WRITE f.txt hello world");
+  }
+
+  cout << "test_extract_tool_call_parameter_invoke passed" << endl;
+}
+
+//
 // Top-level test entry point
 //
 
@@ -1689,6 +1833,9 @@ void agent_utils_test() {
   RUN_TEST(test_strip_function_close);
   RUN_TEST(test_strip_gt_remnant);
   RUN_TEST(test_extract_tool_call_function_wrapper);
+  RUN_TEST(test_tool_call_sanitizer_sanitize);
+  RUN_TEST(test_tool_call_sanitizer_name_and_arg);
+  RUN_TEST(test_extract_tool_call_parameter_invoke);
 
   cout << "\n=== All agent_utils tests completed ===\n";
 }

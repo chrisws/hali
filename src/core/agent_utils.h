@@ -106,6 +106,28 @@ void strip_function_close(std::string &tool);
 void strip_gt_remnant(std::string &arg);
 
 //
+// Centralized sanitizer for tool calls emitted by models that wrap them in
+// OpenAI/Anthropic-style XML tags (<function=, </function>, </parameter>,
+// </invoke>, <parameter=...>, etc.).
+//
+class ToolCallSanitizer {
+public:
+  // Full sanitization of a raw tool call string.
+  // Removes: <function= prefix, all artifact tags, trailing >, extra whitespace.
+  static void sanitize(std::string &tool);
+
+  // Sanitize just the tool name (op) portion.
+  static std::string sanitize_name(const std::string &op);
+
+  // Sanitize an argument string.
+  static void sanitize_arg(std::string &arg);
+
+private:
+  // Remove all known XML artifact tags and collapse leftover blank lines.
+  static void strip_artifact_tags(std::string &s);
+};
+
+//
 // Shared constants
 //
 inline constexpr const char *SESSION_MD = ".hali/SESSION.md";

@@ -782,7 +782,7 @@ ToolMap Agent::build_tool_dispatch() {
     if (!utils::path_in_sandbox(cfg_.sandbox_, p)) {
       return "ERROR: path outside sandbox";
     }
-    return make_dir(p) ? "OK: created " + a1 : "ERROR: mkdir failed for " + a1;
+    return make_dir(p);
   };
   tools["TOOL:MOVE"] = [this](const std::string &a1, const std::string &a2) -> std::string {
     return handle_move(a1, a2);

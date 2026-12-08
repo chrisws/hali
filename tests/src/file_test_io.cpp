@@ -15,7 +15,7 @@ string tool_patch(const string &path, const string &patch);
 string read_file(const string &path);
 string read_file_range(const string &path, int start, int end);
 string list_dir(const string &path);
-bool make_dir(const string &path);
+std::string make_dir(const string &path);
 bool isBalanced(const string &s);
 void set_sandbox_root(const string &path);
 string tool_move(const string &src, const string &dst);
@@ -391,8 +391,8 @@ static void test_read_file_empty() {
 static void test_make_dir_new() {
   const string path = "/tmp/hali_test_mkdir_new/sub";
   fs::remove_all(path);
-  bool result = make_dir(path);
-  assert(result == true);
+  string result = make_dir(path);
+  assert(result.find("OK") != string::npos);
   assert(fs::exists(path));
   fs::remove_all("/tmp/hali_test_mkdir_new");
   cout << "test_make_dir_new passed" << endl;
@@ -401,8 +401,8 @@ static void test_make_dir_new() {
 static void test_make_dir_existing() {
   const string path = "/tmp/hali_test_mkdir_existing";
   fs::create_directories(path);
-  bool result = make_dir(path);
-  assert(result == true);
+  string result = make_dir(path);
+  assert(result.find("OK") != string::npos);
   fs::remove_all(path);
   cout << "test_make_dir_existing passed" << endl;
 }
@@ -410,8 +410,8 @@ static void test_make_dir_existing() {
 static void test_make_dir_nested() {
   const string path = "/tmp/hali_test_mkdir_nested/a/b/c";
   fs::remove_all("/tmp/hali_test_mkdir_nested");
-  bool result = make_dir(path);
-  assert(result == true);
+  string result = make_dir(path);
+  assert(result.find("OK") != string::npos);
   assert(fs::exists(path));
   fs::remove_all("/tmp/hali_test_mkdir_nested");
   cout << "test_make_dir_nested passed" << endl;
