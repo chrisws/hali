@@ -112,6 +112,24 @@ static void test_wide_alignment() {
   cout << "test_wide_alignment passed" << endl;
 }
 
+static void test_wide_unicode_alignment() {
+  // CJK characters have display width 2 in terminals
+  // 北京 = "Beijing" (2 chars, width 4)
+  // 東京 = "Tokyo"   (2 chars, width 4)
+  std::string beijing = "\xE5\x8C\x97\xE4\xBA\xAC";
+  std::string tokyo   = "\xE4\xB8\x9C\xE4\xBA\xAC";
+  std::string data = "Name|City\nAlice|" + beijing + "\nBob|" + tokyo;
+  TableResult result = tool_table("3x2", data);
+  std::string out = join_rows(result);
+  // Widths: Name=5, City=4 (two wide chars)
+  vector<int> w = {5, 4};
+  assert(out.find(make_border("\u250C", "\u252C", "\u2510", w)) != std::string::npos);
+  assert(out.find("\u2502 Name  \u2502 City \u2502") != std::string::npos);
+  assert(out.find("\u2502 Alice \u2502 " + beijing + " \u2502") != std::string::npos);
+  assert(out.find("\u2502 Bob   \u2502 " + tokyo + " \u2502") != std::string::npos);
+  assert(out.find(make_border("\u2514", "\u2534", "\u2518", w)) != std::string::npos);
+  cout << "test_wide_unicode_alignment passed" << endl;
+}
 static void test_multibyte_alignment() {
   std::string deg = "\xC2\xB0";
   std::string data = "Day|Max " + deg + "C|Min " + deg + "C|Precip\nMon|16.4|11.9|5.7";
@@ -137,6 +155,7 @@ void table_test() {
   test_bad_dims();
   test_empty_data();
   test_wide_alignment();
+  test_wide_unicode_alignment();
   test_multibyte_alignment();
   cout << "All table tests passed!" << endl;
 }
