@@ -47,6 +47,7 @@ struct HaliConfig {
                 bool &needs_reparam, std::string &msg);
 
   std::string model_path_;
+  std::string strata_config_path_;
   std::string embed_path_;
   bool  enabled_backups_ = false;
   std::string sandbox_;       // not a recorded setting

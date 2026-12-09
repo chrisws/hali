@@ -44,8 +44,11 @@ struct JsonValue {
   bool is_valid() const { return value_ != nullptr; }
   JsonValue get_child(const std::string &key) const;
   void get_array(std::vector<JsonValue> &out) const;
+  bool get_pairs(std::vector<std::pair<std::string, JsonValue>> &out) const;
   std::string to_string(WriteFlag flags = WriteFlag::Compact) const;
   std::string get_str() const;
+  int get_int() const;
+  float get_float() const;
 
   private:
   yyjson_val *value_;

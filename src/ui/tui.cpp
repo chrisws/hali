@@ -575,6 +575,22 @@ void Tui::dismiss_modal_popup() {
     redraw_all();
   }
 }
+void Tui::update_modal_message(const std::string &message) {
+  if (!modal_plane_) { return; }
+  // Clear the message line (row 2) and rewrite.
+  unsigned rows, cols;
+  ncplane_dim_yx(modal_plane_, &rows, &cols);
+  int max_msg = static_cast<int>(cols) - 4;
+  std::string display = message.size() > static_cast<size_t>(max_msg)
+    ? message.substr(0, max_msg)
+    : message;
+  // Clear the line first.
+  std::string clear(max_msg, ' ');
+  ncplane_putstr_yx(modal_plane_, 2, 2, clear.c_str());
+  // Write new message.
+  ncplane_putstr_yx(modal_plane_, 2, 2, display.c_str());
+  notcurses_render(nc_);
+}
 
 //
 // ─── Progress Modal ─────────────────────────────────────────────────

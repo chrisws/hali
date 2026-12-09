@@ -123,6 +123,29 @@ void JsonValue::get_array(std::vector<JsonValue> &out) const {
     }
   }
 }
+bool JsonValue::get_pairs(std::vector<std::pair<std::string, JsonValue>> &out) const {
+  if (!is_valid() || !is_object()) return false;
+  yyjson_obj_iter iter;
+  yyjson_obj_iter_init(value_, &iter);
+  for (yyjson_val *key = yyjson_obj_iter_next(&iter);
+       key != nullptr; key = yyjson_obj_iter_next(&iter)) {
+    yyjson_val *val = yyjson_obj_iter_get(&iter, nullptr);
+    out.emplace_back(yyjson_get_str(key), JsonValue(val));
+  }
+  return true;
+}
+int JsonValue::get_int() const {
+  if (is_valid() && yyjson_is_num(value_)) {
+    return yyjson_get_int(value_);
+  }
+  return 0;
+}
+float JsonValue::get_float() const {
+  if (is_valid() && yyjson_is_num(value_)) {
+    return static_cast<float>(yyjson_get_num(value_));
+  }
+  return 0.0f;
+}
 
 //
 // JsonDoc implementation

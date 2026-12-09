@@ -431,6 +431,8 @@ class Tui final: TuiContext {
     show_modal_popup("⏳ Loading… ", message);
   }
   void dismiss_modal_popup();
+  // Update the message text on an existing modal (no destroy/recreate).
+  void update_modal_message(const std::string &message);
 
   // ── progress modal (0-100% bar, Escape to abort) ──────────────
   // Shows a modal with a progress bar. Returns immediately.

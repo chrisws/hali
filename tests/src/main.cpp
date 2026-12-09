@@ -82,6 +82,10 @@ void security_scan_test();
 void file_ext_test();
 void model_scan_test();
 void stats_screen_test();
+void run_strata_pipe_tests();
+void run_strata_config_tests();
+void run_strata_bpe_tests();
+void run_strata_engine_tests();
 
 int main() {
   log_open_console();
@@ -126,6 +130,10 @@ int main() {
   run_htp_test("file_ext", file_ext_test);
   run_htp_test("model_scan", model_scan_test);
   run_htp_test("stats_screen", stats_screen_test);
+  run_htp_test("strata_pipe", run_strata_pipe_tests);
+  run_htp_test("strata_config", run_strata_config_tests);
+  run_htp_test("strata_bpe", run_strata_bpe_tests);
+  run_htp_test("strata_engine", run_strata_engine_tests);
 
   return g_failures ? 1 : 0;
 }

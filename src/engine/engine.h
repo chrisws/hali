@@ -16,6 +16,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -137,6 +138,10 @@ struct Engine {
   virtual bool supports_rag() const { return false; }
   virtual bool supports_mtp_tuning() const { return false; }
   virtual bool supports_kv_control() const { return false; }
+  // --- progress callback (stderr lines during model load) ------------------
+  virtual void set_progress_callback(std::function<void(const std::string &)> cb) {
+    (void)cb;
+  }
 
   // --- RAG / embedding (no-op defaults) ---------
   virtual bool load_embedding_model(const string &) { return false; }

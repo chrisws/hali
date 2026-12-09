@@ -98,6 +98,8 @@ static void parse_args(int argc, char **argv, HaliConfig &cfg,
       cfg.web_port_ = std::stoi(take_next(a.c_str()));
     } else if (a == "-b" || a == "--enabled-backups") {
       cfg.enabled_backups_ = true;
+    } else if (a == "--strata") {
+      cfg.strata_config_path_ = take_next(a.c_str());
     } else if (a == "-V" || a == "--version") {
       std::printf("hali %s\n", HALI_VERSION);
       std::exit(0);
@@ -136,9 +138,9 @@ int main(int argc, char **argv) {
   bool do_scan_folder = false;
   std::string scan_folder_path;
   std::string cli_log_level;
+  std::string strata_config_path;
   mcp::Client mcp_client;
-  parse_args(argc, argv, cfg, mcp_client, do_mcp_test, cli_log_level,
-             do_scan_folder, scan_folder_path);
+  parse_args(argc, argv, cfg, mcp_client, do_mcp_test, cli_log_level, do_scan_folder, scan_folder_path);
 
   // ── Load persisted settings first (provides defaults) ─────────────
   cfg.load_settings();

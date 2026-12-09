@@ -148,6 +148,10 @@ file(GLOB HALI_ENGINE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/*.cpp)
 file(GLOB HALI_UI_SOURCES    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/*.cpp)
 file(GLOB HALI_TOOLS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/tools/*.cpp)
 file(GLOB HALI_UTIL_SOURCES  ${CMAKE_CURRENT_SOURCE_DIR}/src/util/*.cpp)
+# model_scan.cpp depends on gguf/llama headers — exclude for non-llama engines
+if(NOT HALI_ENGINE STREQUAL "llama")
+  list(REMOVE_ITEM HALI_TOOLS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/tools/model_scan.cpp)
+endif()
 
 add_executable(hali
   src/main.cpp
@@ -187,8 +191,16 @@ set_target_properties(hali PROPERTIES
 )
 
 # -----------------------------
-# Engine selection (llama)
+# Engine backends
 # -----------------------------
-set(HALI_ENGINE "llama" CACHE STRING "Inference engine: llama")
-set_property(CACHE HALI_ENGINE PROPERTY STRINGS llama)
+# Llama backend (always built)
+target_compile_definitions(hali PRIVATE HALI_ENGINE_LLAMA=1)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/llama.cmake)
+# Strata pipe-based backend (always built, selected at runtime via --strata)
+target_sources(hali PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/strata/strata_engine.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/strata/strata_pipe.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/strata/strata_config.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/strata/strata_bpe.cpp
+)
+

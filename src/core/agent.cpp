@@ -56,9 +56,8 @@ void Agent::apply_generation_params() const {
 
 //
 // Shows a modal loading popup while the model loads.
-//
 bool Agent::setup_model() {
-  if (cfg_.model_path_.empty()) {
+  if (cfg_.model_path_.empty() && cfg_.strata_config_path_.empty()) {
     tui_.append_line(ICON_SYS + "No model loaded.  Use /model <path> to load a GGUF.");
     tui_.redraw_all();
     return false;
@@ -66,18 +65,19 @@ bool Agent::setup_model() {
   set_sandbox_root(cfg_.sandbox_);
 
   // Show a modal popup so the user knows loading is in progress.
-  std::string model_name = fs::path(cfg_.model_path_).filename().string();
+  std::string model_path = cfg_.strata_config_path_.empty()
+      ? cfg_.model_path_ : cfg_.strata_config_path_;
+  std::string model_name = fs::path(model_path).filename().string();
   tui_.show_loading_modal_popup(model_name);
   // Destroy the iterator first — it holds references into the llama context.
   // Freeing llama while iter is still alive causes use-after-free / load failure.
   iter_.reset();
   model_loaded_ = false;
-  engine_ = create_engine();
-
+  engine_ = create_engine(cfg_.strata_config_path_);
   apply_generation_params();
 
   ModelLoad load;
-  load.model_path = cfg_.model_path_;
+  load.model_path = model_path;
   load.n_ctx = cfg_.n_ctx_;
   load.n_batch = cfg_.n_batch_;
   load.n_ubatch = cfg_.n_ubatch_;
@@ -99,6 +99,7 @@ bool Agent::setup_model() {
   load.suffix_ngram = cfg_.suffix_ngram_;
   load.suffix_max_draft = cfg_.suffix_max_draft_;
 
+  if (cfg_.strata_config_path_.empty()) {
   // Pre-load security scan of the GGUF file.
   auto scan_result = model_scan::scan(cfg_.model_path_);
   model_scan::write_report(cfg_.sandbox_, scan_result);
@@ -127,7 +128,23 @@ bool Agent::setup_model() {
     }
     tui_.show_loading_modal_popup(model_name);
   }
+  }
 
+  // Show Strata stderr progress in the loading modal.
+  engine_->set_progress_callback([this](const std::string &chunk) {
+    // Extract the last line from the chunk for display.
+    std::string last_line;
+    size_t start = 0;
+    while (start < chunk.size()) {
+      size_t nl = chunk.find('\n', start);
+      if (nl == std::string::npos) { nl = chunk.size(); }
+      last_line = chunk.substr(start, nl - start);
+      start = nl + 1;
+    }
+    if (!last_line.empty()) {
+      tui_.update_modal_message(last_line);
+    }
+  });
   if (!engine_->load_model(load)) {
     tui_.dismiss_modal_popup();
     tui_.append_line(ICON_ERR + engine_->last_error());

@@ -20,7 +20,9 @@
 #include <set>
 #include <sstream>
 
+#ifdef HALI_ENGINE_LLAMA
 #include "ggml.h"
+#endif
 #include "gguf.h"
 #include "llama.h"
 

@@ -133,7 +133,15 @@ add_executable(hali_tests
   src/security_scan_test.cpp
   src/file_ext_test.cpp
   src/model_scan_test.cpp
+  src/strata_pipe_test.cpp
+  src/strata_config_test.cpp
+  src/strata_bpe_test.cpp
+  src/strata_engine_test.cpp
   src/main.cpp
+  ../src/engine/strata/strata_pipe.cpp
+  ../src/engine/strata/strata_config.cpp
+  ../src/engine/strata/strata_bpe.cpp
+  ../src/engine/strata/strata_engine.cpp
 )
 
 pkg_check_modules(NC QUIET IMPORTED_TARGET notcurses)
@@ -161,6 +169,7 @@ target_include_directories(hali_tests PRIVATE
 
 find_package(CURL REQUIRED)
 
+target_compile_definitions(hali_tests PRIVATE HALI_ENGINE_LLAMA=1)
 target_link_libraries(hali_tests PRIVATE
   llama
   llama-common

@@ -12,6 +12,6 @@
 #include <memory>
 #include "engine.h"
 
-std::unique_ptr<Engine> create_engine();
+std::unique_ptr<Engine> create_engine(const std::string &strata_config_path = "");
 
 #endif // ENGINE_FACTORY_H
