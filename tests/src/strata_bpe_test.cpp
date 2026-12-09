@@ -11,6 +11,7 @@
 #include <fstream>
 #include <filesystem>
 #include "strata/strata_bpe.h"
+#include "json.h"
 using namespace std;
 #define RUN_TEST(name) do {                         \
     std::cout << "Running " << #name << "... ";     \
@@ -143,6 +144,61 @@ static void test_encode_empty() {
   cleanup_test_tokenizer();
 }
 // ---------------------------------------------------------------------------
+// Real vocab diagnostic test
+// ---------------------------------------------------------------------------
+static void test_real_vocab_load() {
+  std::string dir = "/home/chrisws/github/Strata-data/packs/qwen4-35b-a3b-compact/tokenizer";
+  if (!fs::exists(dir + "/vocab.json")) {
+    std::cout << "SKIPPED (real tokenizer not found)\n";
+    return;
+  }
+  StrataBpe bpe;
+  std::string err;
+  bool ok = bpe.load(dir, err);
+  assert(ok && "should load real tokenizer: " + err);
+  // Vocab should have >100K entries, not 1
+  assert(bpe.n_vocab() > 100000 &&
+         "real vocab should have >100K tokens, got " + std::to_string(bpe.n_vocab()));
+  // Known tokens should have non-zero IDs
+  auto you = bpe.encode("You");
+  assert(!you.empty() && you[0] != 0 && "'You' should have non-zero ID");
+  auto are = bpe.encode("are");
+  assert(!are.empty() && are[0] != 0 && "'are' should have non-zero ID");
+  // Decode round-trip
+  std::string decoded = bpe.decode(you.data(), you.size());
+  assert(!decoded.empty() && "decode should produce text");
+}
+static void test_json_get_pairs_large() {
+  // Regression test: get_pairs must return valid values for large objects
+  // (was broken: used yyjson_obj_iter_get(&iter, nullptr) which returns NULL)
+  std::string dir = "/home/chrisws/github/Strata-data/packs/qwen4-35b-a3b-compact/tokenizer";
+  if (!fs::exists(dir + "/vocab.json")) {
+    std::cout << "SKIPPED (real tokenizer not found)\n";
+    return;
+  }
+  std::ifstream f(dir + "/vocab.json");
+  std::ostringstream oss;
+  oss << f.rdbuf();
+  std::string content = oss.str();
+  auto doc = json::JsonDoc::parse(content);
+  assert(doc.is_valid() && "should parse vocab.json");
+  auto root = doc.get_root();
+  assert(root.is_object() && "root should be object");
+  std::vector<std::pair<std::string, json::JsonValue>> pairs;
+  root.get_pairs(pairs);
+  assert(pairs.size() > 100000 && "should have >100K pairs");
+  // Every value must be valid (non-null yyjson_val)
+  for (size_t i = 0; i < pairs.size(); ++i) {
+    assert(pairs[i].second.is_valid() &&
+           "pair[" + std::to_string(i) + "] value should be valid");
+  }
+  // Spot-check: first entry "!" should be ID 0
+  assert(pairs[0].first == "!" && "first key should be '!'");
+  assert(pairs[0].second.get_int() == 0 && "'!' should be ID 0");
+  // Second entry should be ID 1
+  assert(pairs[1].second.get_int() == 1 && "second entry should be ID 1");
+}
+// ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
 void run_strata_bpe_tests() {
@@ -155,4 +211,6 @@ void run_strata_bpe_tests() {
   RUN_TEST(test_decode_token);
   RUN_TEST(test_decode_sequence);
   RUN_TEST(test_encode_empty);
+  RUN_TEST(test_real_vocab_load);
+  RUN_TEST(test_json_get_pairs_large);
 }

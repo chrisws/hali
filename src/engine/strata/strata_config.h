@@ -31,6 +31,12 @@ struct StrataConfig {
   std::string arch;
   // Working directory (optional)
   std::string cwd;
+  // MTP model path (optional; auto-detected if empty)
+  std::string mtp_path;
+  // Speculative window size (0 = engine default)
+  int spec = 0;
+  // Parallel batch slots (0 = engine default)
+  int parallel = 0;
   // Raw config file path (for diagnostics)
   std::string config_path;
 };

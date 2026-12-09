@@ -734,7 +734,9 @@ bool Agent::run_turn(const std::string &user_message) {
   turn_tokens += iter_->_tokens_generated;
 
   if (turn_tokens == 0) {
-    log_write(LEVEL_ERROR, "agent", "run_turn: zero tokens generated (decode likely failed)");
+    const char *eng_err = engine_->last_error();
+    log_write(LEVEL_ERROR, "agent", "run_turn: zero tokens generated (decode likely failed) engine_error=%s",
+              eng_err ? eng_err : "(none)");
     tui_.append_line(ICON_ERR + "No response generated. Check og for decode errors.");
   }
 

@@ -13,6 +13,7 @@
 #include <sstream>
 #include <algorithm>
 #include <climits>
+#include <filesystem>
 // ---------------------------------------------------------------------------
 // Construction / destruction
 // ---------------------------------------------------------------------------
@@ -56,12 +57,65 @@ bool StrataEngine::load_model(const ModelLoad &load) {
       return false;
     }
   }
+  // Log config summary before building command
+  log_write(LEVEL_INFO, "strata",
+            "config: exe=%s mtp=[%s] spec=%d parallel=%d",
+            _config.exe_path.c_str(), _config.mtp_path.c_str(),
+            _config.spec, _config.parallel);
   // Build the command line from the run config.
-  // Format: <exe> --serve <args>
-  // e.g. /path/to/strata-q4-lite --serve --model /path.m --ple-gguf /path.g --max-ctx 131072 --kv int8
+  // Format: <exe> --serve <args> [--mtp <path>] [--spec N] [--parallel N]
   std::string cmd = _config.exe_path + " --serve";
   if (!_config.args.empty()) {
     cmd += " " + _config.args;
+  }
+  // Auto-detect MTP file if not specified in config.
+  // Looks for *-MTP.strata in the same directory as the --model arg.
+  {
+    std::string mtp = _config.mtp_path;
+    if (mtp.empty()) {
+      // Extract model path from args: find "--model <path>"
+      const std::string marker = "--model ";
+      size_t pos = _config.args.find(marker);
+      if (pos != std::string::npos) {
+        size_t start = pos + marker.size();
+        size_t end = _config.args.find(' ', start);
+        if (end == std::string::npos) { end = _config.args.size(); }
+        std::string model_path = _config.args.substr(start, end - start);
+        namespace fs = std::filesystem;
+        fs::path model_dir = fs::path(model_path).parent_path();
+        log_write(LEVEL_INFO, "strata",
+                  "MTP auto-detect: scanning %s", model_dir.c_str());
+        if (fs::exists(model_dir)) {
+          for (const auto &entry : fs::directory_iterator(model_dir)) {
+            std::string name = entry.path().filename().string();
+            if (name.size() > 9 && name.substr(name.size() - 9) == "-MTP.strata") {
+              mtp = entry.path().string();
+              break;
+            }
+          }
+        } else {
+          log_write(LEVEL_WARNING, "strata",
+                    "MTP auto-detect: model dir does not exist: %s",
+                    model_dir.c_str());
+        }
+      } else {
+        log_write(LEVEL_WARNING, "strata",
+                  "MTP auto-detect: no --model arg found in config.args");
+      }
+    }
+    if (!mtp.empty()) {
+      cmd += " --mtp " + mtp;
+      log_write(LEVEL_INFO, "strata", "MTP: %s", mtp.c_str());
+    } else {
+      log_write(LEVEL_WARNING, "strata",
+                "MTP: no MTP file found (config empty, auto-detect failed)");
+    }
+  }
+  if (_config.spec > 0) {
+    cmd += " --spec " + std::to_string(_config.spec);
+  }
+  if (_config.parallel > 0) {
+    cmd += " --parallel " + std::to_string(_config.parallel);
   }
   log_write(LEVEL_INFO, "strata", "spawning: %s", cmd.c_str());
   if (!_pipe.spawn(cmd)) {
@@ -326,7 +380,8 @@ std::string StrataEngine::build_gen_line() const {
   if (_sampling.seed != 0) {
     oss << " seed=" << _sampling.seed;
   }
-  // Token IDs
+  // Token IDs (space-separated from params)
+  oss << " ";
   for (size_t i = 0; i < _prompt_tokens.size(); ++i) {
     if (i > 0) { oss << ","; }
     oss << _prompt_tokens[i];
@@ -336,11 +391,42 @@ std::string StrataEngine::build_gen_line() const {
 bool StrataEngine::send_gen() {
   if (_prompt_tokens.empty()) {
     set_error("no tokens to generate from");
+    log_write(LEVEL_ERROR, "strata", "send_gen: no prompt tokens");
     return false;
   }
+  // Diagnostics: log token ID range and count
+  {
+    int32_t min_id = _prompt_tokens[0], max_id = _prompt_tokens[0];
+    for (auto id : _prompt_tokens) {
+      if (id < min_id) { min_id = id; }
+      if (id > max_id) { max_id = id; }
+    }
+    // First 5 and last 5 IDs
+    std::string first_ids, last_ids;
+    for (size_t i = 0; i < _prompt_tokens.size() && i < 5; ++i) {
+      if (i > 0) { first_ids += ","; }
+      first_ids += std::to_string(_prompt_tokens[i]);
+    }
+    size_t start = (_prompt_tokens.size() > 5) ? (_prompt_tokens.size() - 5) : 0;
+    for (size_t i = start; i < _prompt_tokens.size(); ++i) {
+      if (i > start) { last_ids += ","; }
+      last_ids += std::to_string(_prompt_tokens[i]);
+    }
+    log_write(LEVEL_INFO, "strata",
+              "send_gen: %zu tokens, min_id=%d max_id=%d first=[%s] last=[%s]",
+              _prompt_tokens.size(), min_id, max_id, first_ids.c_str(),
+              last_ids.c_str());
+  }
   std::string line = build_gen_line();
+  log_write(LEVEL_INFO, "strata", "send_gen: line=%zu bytes, head=[%.200s]",
+            line.size(), line.c_str());
+  if (line.size() > 100) {
+    log_write(LEVEL_INFO, "strata", "send_gen: tail=[%.100s]",
+              line.c_str() + line.size() - 100);
+  }
   if (!_pipe.write_line(line)) {
     set_error("write GEN failed: " + _pipe.error());
+    log_write(LEVEL_ERROR, "strata", "send_gen: write failed: %s", _pipe.error().c_str());
     return false;
   }
   // PP, RESUME, REUSED lines arrive before the first T —
@@ -349,21 +435,27 @@ bool StrataEngine::send_gen() {
 }
 bool StrataEngine::read_until_done(std::string &token_text) {
   token_text.clear();
+  int lines_read = 0;
   while (true) {
     drain_and_log_stderr();
     std::string line;
-    if (!_pipe.read_line(line, 120000)) {
+    if (!_pipe.read_line(line, 300000)) {
       set_error("timeout or EOF reading token: " + _pipe.error());
+      log_write(LEVEL_ERROR, "strata", "read_until_done: failed after %d lines: %s",
+                lines_read, _pipe.error().c_str());
       _gen_active = false;
       _finished = true;
       return false;
     }
+    ++lines_read;
     if (line.size() >= 2 && line.substr(0, 2) == "T ") {
       int32_t id = std::atoi(line.c_str() + 2);
       token_text = decode_token(id);
       return true;
     }
     if (line.size() >= 5 && line.substr(0, 5) == "DONE ") {
+      log_write(LEVEL_DEBUG, "strata", "read_until_done: DONE after %d lines: %s",
+                lines_read, line.c_str());
       _gen_active = false;
       _finished = true;
       parse_done_line(line);
@@ -383,11 +475,14 @@ bool StrataEngine::read_until_done(std::string &token_text) {
     }
     if (line.size() >= 4 && line.substr(0, 4) == "ERR ") {
       set_error("engine error: " + line.substr(4));
+      log_write(LEVEL_ERROR, "strata", "read_until_done: ERR after %d lines: %s",
+                lines_read, line.c_str());
       _gen_active = false;
       _finished = true;
       return false;
     }
-    // Unknown line — skip (could be a warning from the child)
+    log_write(LEVEL_DEBUG, "strata", "read_until_done: unknown line #%d: %s",
+              lines_read, line.c_str());
   }
 }
 bool StrataEngine::parse_info_line(const std::string &line) {

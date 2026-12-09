@@ -15,6 +15,7 @@
 #include <cstring>
 #include <cstdio>
 #include <vector>
+#include <sys/resource.h>
 // ---------------------------------------------------------------------------
 // StrataPipe
 // ---------------------------------------------------------------------------
@@ -39,6 +40,23 @@ bool StrataPipe::spawn(const std::string &cmd) {
     close(stdout_pipe[1]);
     set_error("pipe(stderr) failed: " + std::string(strerror(errno)));
     return false;
+  }
+  // Raise RLIMIT_MEMLOCK so the child can mlock the PLE table (20+ GiB)
+  // without falling back to disk page faults.
+  {
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_MEMLOCK, &rl) == 0) {
+      rl.rlim_cur = RLIM_INFINITY;
+      rl.rlim_max = RLIM_INFINITY;
+      if (setrlimit(RLIMIT_MEMLOCK, &rl) != 0) {
+        log_write(LEVEL_DEBUG, "strata",
+                  "setrlimit(RLIMIT_MEMLOCK) failed: %s (continuing)",
+                  strerror(errno));
+      } else {
+        log_write(LEVEL_INFO, "strata",
+                  "RLIMIT_MEMLOCK set to unlimited");
+      }
+    }
   }
   pid_t pid = fork();
   if (pid < 0) {
@@ -242,7 +260,7 @@ bool StrataPipe::read_line_with_progress(std::string &out, int total_timeout_ms,
     if (nl != std::string::npos) {
       out = _readahead.substr(0, nl);
       _readahead.erase(0, nl + 1);
-      log_write(LEVEL_INFO, "strata_pipe",
+      log_write(LEVEL_DEBUG, "strata_pipe",
                 "complete line from read-ahead: [%s]", out.c_str());
       return true;
     }
@@ -310,7 +328,7 @@ bool StrataPipe::read_line_with_progress(std::string &out, int total_timeout_ms,
       return false;
     }
     data_reads++;
-    log_write(LEVEL_INFO, "strata_pipe",
+    log_write(LEVEL_DEBUG, "strata_pipe",
               "read %zd bytes from stdout (read #%d, elapsed=%ldms): [%.*s]",
               (long)n, data_reads, elapsed_ms, (int)n, buf);
     for (ssize_t i = 0; i < n; ++i) {
@@ -319,7 +337,7 @@ bool StrataPipe::read_line_with_progress(std::string &out, int total_timeout_ms,
         if (i + 1 < n) {
           _readahead.assign(buf + i + 1, (size_t)(n - i - 1));
         }
-        log_write(LEVEL_INFO, "strata_pipe",
+        log_write(LEVEL_DEBUG, "strata_pipe",
                   "complete line after %ldms: [%s]", elapsed_ms, out.c_str());
         return true;
       }

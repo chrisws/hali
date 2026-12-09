@@ -105,6 +105,84 @@ static void test_component_resolution() {
   // May be empty if not installed, but should not crash
   (void)result;
 }
+static void test_load_mtp_spec_parallel() {
+  string json = R"({
+    "exe": "/usr/bin/strata-q4-lite",
+    "args": "--model /tmp/test.m --max-ctx 4096",
+    "tokenizer": "/tmp/tokenize",
+    "model_name": "test-model",
+    "arch": "qwen4",
+    "mtp": "/tmp/test-MTP.strata",
+    "spec": 2,
+    "parallel": 3
+  })";
+  string path = write_test_config(json);
+  StrataConfig cfg;
+  string err;
+  bool ok = strata_config_load(path, cfg, err);
+  assert(ok && "should load config with mtp/spec/parallel");
+  assert(cfg.mtp_path == "/tmp/test-MTP.strata");
+  assert(cfg.spec == 2);
+  assert(cfg.parallel == 3);
+  fs::remove(path);
+}
+static void test_load_defaults_no_mtp_spec_parallel() {
+  string json = R"({
+    "exe": "/usr/bin/strata-q4-lite",
+    "args": "--model /tmp/test.m",
+    "tokenizer": "/tmp/tokenize",
+    "model_name": "test-model",
+    "arch": "qwen4"
+  })";
+  string path = write_test_config(json);
+  StrataConfig cfg;
+  string err;
+  bool ok = strata_config_load(path, cfg, err);
+  assert(ok && "should load config without mtp/spec/parallel");
+  assert(cfg.mtp_path.empty() && "mtp_path should be empty by default");
+  assert(cfg.spec == 0 && "spec should default to 0");
+  assert(cfg.parallel == 0 && "parallel should default to 0");
+  fs::remove(path);
+}
+static void test_load_qwen4_mtp_key() {
+  string json = R"({
+    "exe": "/usr/bin/strata-q4-lite",
+    "args": "--model /tmp/test.m --max-ctx 4096",
+    "tokenizer": "/tmp/tokenize",
+    "model_name": "test-model",
+    "arch": "qwen4",
+    "qwen4_mtp": "/tmp/test-MTP.strata",
+    "spec": 2,
+    "parallel": 3
+  })";
+  string path = write_test_config(json);
+  StrataConfig cfg;
+  string err;
+  bool ok = strata_config_load(path, cfg, err);
+  assert(ok && "should load config with qwen4_mtp key");
+  assert(cfg.mtp_path == "/tmp/test-MTP.strata");
+  assert(cfg.spec == 2);
+  assert(cfg.parallel == 3);
+  fs::remove(path);
+}
+static void test_load_mtp_key_fallback() {
+  // "mtp" key should still work when "qwen4_mtp" is absent
+  string json = R"({
+    "exe": "/usr/bin/strata-q4-lite",
+    "args": "--model /tmp/test.m",
+    "tokenizer": "/tmp/tokenize",
+    "model_name": "test-model",
+    "arch": "qwen4",
+    "mtp": "/tmp/fallback-MTP.strata"
+  })";
+  string path = write_test_config(json);
+  StrataConfig cfg;
+  string err;
+  bool ok = strata_config_load(path, cfg, err);
+  assert(ok && "should load config with mtp key");
+  assert(cfg.mtp_path == "/tmp/fallback-MTP.strata");
+  fs::remove(path);
+}
 // ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
@@ -117,4 +195,8 @@ void run_strata_config_tests() {
   RUN_TEST(test_expand_home);
   RUN_TEST(test_expand_home_no_tilde);
   RUN_TEST(test_component_resolution);
+  RUN_TEST(test_load_mtp_spec_parallel);
+  RUN_TEST(test_load_defaults_no_mtp_spec_parallel);
+  RUN_TEST(test_load_qwen4_mtp_key);
+  RUN_TEST(test_load_mtp_key_fallback);
 }

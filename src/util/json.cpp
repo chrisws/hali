@@ -129,7 +129,7 @@ bool JsonValue::get_pairs(std::vector<std::pair<std::string, JsonValue>> &out) c
   yyjson_obj_iter_init(value_, &iter);
   for (yyjson_val *key = yyjson_obj_iter_next(&iter);
        key != nullptr; key = yyjson_obj_iter_next(&iter)) {
-    yyjson_val *val = yyjson_obj_iter_get(&iter, nullptr);
+    yyjson_val *val = yyjson_obj_iter_get_val(key);
     out.emplace_back(yyjson_get_str(key), JsonValue(val));
   }
   return true;

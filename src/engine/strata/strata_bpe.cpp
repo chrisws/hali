@@ -14,6 +14,7 @@
 #include <set>
 #include <filesystem>
 #include "json.h"
+#include "util/logging.h"
 namespace fs = std::filesystem;
 // ---------------------------------------------------------------------------
 // load
@@ -234,6 +235,18 @@ std::string StrataBpe::bpe_encode_piece(const std::string &piece) const {
 std::vector<int32_t> StrataBpe::encode(const std::string &text) const {
   std::vector<int32_t> tokens;
   auto pieces = pretokenize(text);
+  // Diagnostics: log piece count and first few
+  {
+    std::string first_pieces;
+    for (size_t i = 0; i < pieces.size() && i < 8; ++i) {
+      if (i > 0) { first_pieces += " | "; }
+      first_pieces += "\"" + pieces[i] + "\"";
+    }
+    log_write(LEVEL_INFO, "strata_bpe",
+              "encode: text=%zu bytes, %zu pieces, first=[%s]",
+              text.size(), pieces.size(), first_pieces.c_str());
+  }
+  int diag_count = 0;
   for (const auto &piece : pieces) {
     if (piece.empty()) {
       continue;
@@ -241,6 +254,14 @@ std::vector<int32_t> StrataBpe::encode(const std::string &text) const {
     // Try the whole piece first
     std::string encoded = bpe_encode_piece(piece);
     auto it = _token_to_id.find(encoded);
+    if (diag_count < 5) {
+      log_write(LEVEL_INFO, "strata_bpe",
+                "encode[%d]: piece=\"%s\" encoded=\"%s\" found=%s id=%d",
+                diag_count, piece.c_str(), encoded.c_str(),
+                (it != _token_to_id.end()) ? "yes" : "no",
+                (it != _token_to_id.end()) ? it->second : -1);
+      ++diag_count;
+    }
     if (it != _token_to_id.end()) {
       tokens.push_back(it->second);
     } else {
@@ -259,12 +280,32 @@ std::vector<int32_t> StrataBpe::encode(const std::string &text) const {
         }
         std::string ch = piece.substr(i, len);
         auto cit = _token_to_id.find(ch);
+        if (diag_count < 10) {
+          log_write(LEVEL_INFO, "strata_bpe",
+                    "encode fallback[%d]: ch=\"%s\" found=%s id=%d",
+                    diag_count, ch.c_str(),
+                    (cit != _token_to_id.end()) ? "yes" : "no",
+                    (cit != _token_to_id.end()) ? cit->second : -1);
+          ++diag_count;
+        }
         if (cit != _token_to_id.end()) {
           tokens.push_back(cit->second);
         }
         i += len;
       }
     }
+  }
+  // Diagnostics: log token summary
+  {
+    int32_t min_id = (tokens.empty()) ? -1 : tokens[0];
+    int32_t max_id = (tokens.empty()) ? -1 : tokens[0];
+    for (auto id : tokens) {
+      if (id < min_id) { min_id = id; }
+      if (id > max_id) { max_id = id; }
+    }
+    log_write(LEVEL_INFO, "strata_bpe",
+              "encode: result %zu tokens, min_id=%d max_id=%d",
+              tokens.size(), min_id, max_id);
   }
   return tokens;
 }

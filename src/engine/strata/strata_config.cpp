@@ -147,6 +147,25 @@ bool strata_config_load(const std::string &json_path,
   out.arch = get_str("arch");
   // cwd (optional)
   out.cwd = get_str("cwd");
+  // mtp (optional) — Strata uses "qwen4_mtp" for Qwen4, "mtp" for others
+  out.mtp_path = get_str("qwen4_mtp");
+  if (out.mtp_path.empty()) {
+    out.mtp_path = get_str("mtp");
+  }
+  // spec (optional, int)
+  {
+    int val = 0;
+    if (root.get_int("spec", val)) {
+      out.spec = val;
+    }
+  }
+  // parallel (optional, int)
+  {
+    int val = 0;
+    if (root.get_int("parallel", val)) {
+      out.parallel = val;
+    }
+  }
   // config_path (for diagnostics)
   out.config_path = json_path;
   return true;
