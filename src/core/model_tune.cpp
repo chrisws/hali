@@ -5,16 +5,19 @@
 // This program is distributed under the terms of the GPL v2.0
 // Download the GNU Public License (GPL) from www.gnu.org
 //
-#include "core/model_tune.h"
+
 #include <algorithm>
-#include <cstdio>
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include "core/model_tune.h"
+#include "core/cpu_info.h"
 #include "core/gpu_info.h"
 #include "core/moe_layout.h"
 #include "engine/engine.h"
 #include "engine/engine_factory.h"
+
 namespace model_tune {
 // ── Tuning constants ───────────────────────────────────────────────────────
 constexpr size_t kMiB = 1024 * 1024;
@@ -30,6 +33,7 @@ constexpr int kCacheTargetPct = 30;
 constexpr size_t kKvDim = 1024;
 // Candidate contexts, scanned from the largest downwards.
 constexpr int kCtxCandidates[] = {8192, 16384, 32768, 65536, 131072};
+
 //
 // Derive the actual transformer layer count from tensor names.
 // Tensors follow the pattern "blk.N.<name>" where N is the layer index.
@@ -48,6 +52,7 @@ static int count_layers(const std::vector<GgufTensorInfo> &tensors) {
   }
   return (max_layer >= 0) ? (max_layer + 1) : 1;
 }
+
 //
 // Bytes per element for a KV preset, including block-scale overhead.
 //
@@ -62,6 +67,7 @@ static double kv_bytes_per_elem(KVCachePreset preset) {
   }
   return 1.0;
 }
+
 //
 // K + V bytes for layer_count layers at n_ctx tokens.
 //
@@ -74,6 +80,7 @@ static size_t kv_estimate(size_t layer_count, int n_ctx, KVCachePreset preset) {
   return static_cast<size_t>(
       static_cast<double>(layer_count) * n_ctx * per_layer_token);
 }
+
 //
 // Bytes still available for the MoE cache: VRAM minus the weights that must
 // be resident, the compute reserve and the KV cache.
@@ -86,6 +93,7 @@ static size_t headroom(std::uint64_t vram_bytes, size_t resident,
   }
   return static_cast<size_t>(vram_bytes) - used;
 }
+
 //
 // Largest candidate context whose KV still fits beside the resident weights,
 // the cache and the reserve. Returns the smallest candidate when nothing fits;
@@ -104,6 +112,7 @@ static int pick_ctx(std::uint64_t vram_bytes, size_t resident,
   }
   return kCtxCandidates[0];
 }
+
 //
 // Cache size in MiB: the target fraction of expert bytes, capped by the room
 // left on the device and floored to 64 MiB blocks (llama.cpp's allocation unit).
@@ -114,6 +123,7 @@ static int cache_mib_for(size_t expert_bytes, size_t room) {
   const size_t cache = std::min(target, cap);
   return static_cast<int>((cache / kCacheBlockBytes) * kCacheBlockMiB);
 }
+
 //
 // CPU share from the bandwidth ratio, chosen from a conservative ladder.
 //
@@ -136,6 +146,7 @@ static float cpu_share_for_ratio(float ratio) {
   }
   return kLadder[0];
 }
+
 //
 // Pure computation: tensors + VRAM + hardware -> recommendation (unit-testable).
 //
@@ -189,6 +200,11 @@ Recommendation compute(const std::vector<GgufTensorInfo> &tensors,
                             ? (hw.cpu_bw_gib / hw.upload_bw_gib) : 0.0f;
     rec.moe_cache_cpu_share = cpu_share_for_ratio(ratio);
   }
+  // Thread count, derived from CPU topology. This has to follow the share above
+  // because the share gates the SMT discount. An empty Topology yields 0, so
+  // apply() leaves n_threads_ alone and the engine keeps its own default.
+  rec.n_threads = cpu_info::suggested_threads(hw.topo, rec.moe_cache_cpu_share);
+  rec.n_threads_batch = rec.n_threads;
   // GPU layers and load mode. The cache is capped by the room left after the
   // resident weights, the reserve and KV, so this branch is reached whenever
   // the cached layout fits; the sentinel only applies to dense models.
@@ -218,7 +234,8 @@ Recommendation compute(const std::vector<GgufTensorInfo> &tensors,
 //
 // Apply a recommendation to the config.
 //
-void apply(HaliConfig &cfg, const Recommendation &rec) {
+ApplyResult apply(HaliConfig &cfg, const Recommendation &rec) {
+  ApplyResult result;
   cfg.n_gpu_layers_ = rec.n_gpu_layers;
   cfg.n_ctx_ = rec.n_ctx;
   cfg.n_cpu_moe_ = rec.n_cpu_moe;
@@ -228,7 +245,28 @@ void apply(HaliConfig &cfg, const Recommendation &rec) {
   cfg.mtp_adaptive_ = rec.mtp_adaptive;
   cfg.load_mode_ = rec.load_mode;
   if (rec.lazy_mode) { cfg.lazy_mode_ = 2; }
+  // Guard rail: threads are written only while unset, so a value chosen by hand
+  // survives every tune run. Zero on the recommendation means "no advice", which
+  // leaves the engine on its own hardware_concurrency() default.
+  if (rec.n_threads > 0) {
+    if (cfg.n_threads_ == 0) {
+      cfg.n_threads_ = rec.n_threads;
+      result.threads_applied = true;
+    } else {
+      result.threads_kept = cfg.n_threads_;
+    }
+  }
+  if (rec.n_threads_batch > 0) {
+    if (cfg.n_threads_batch_ == 0) {
+      cfg.n_threads_batch_ = rec.n_threads_batch;
+      result.threads_batch_applied = true;
+    } else {
+      result.threads_batch_kept = cfg.n_threads_batch_;
+    }
+  }
+  return result;
 }
+
 // Stage names reported by tune_staged(), indexed step - 1.
 static const char * kStageNames[] = {
   "Reading model tensors",
@@ -237,6 +275,7 @@ static const char * kStageNames[] = {
   "Applying settings",
   "Pre-flight load",
 };
+
 //
 // Scans the model and collects everything the tuner needs. Returns false when
 // the model cannot be opened or no GPU is present.
@@ -256,8 +295,12 @@ static bool gather(const std::string &path,
   hw.upload_bw_gib = gpu_info::upload_bandwidth_gib();
   hw.cpu_bw_gib = gpu_info::cpu_bandwidth_gib();
   hw.measured = gpu_info::has_upload_override() || gpu_info::has_cpu_override();
+  // Probed once here, at the I/O boundary, so compute() stays pure. An empty
+  // result on a host with no readable /proc simply yields no thread advice.
+  hw.topo = cpu_info::topology();
   return true;
 }
+
 //
 // Records probed bandwidth in the config so later runs stop guessing.
 //
@@ -269,79 +312,21 @@ static void persist_measured(HaliConfig &cfg, const HardwareProfile &hw) {
   cfg.hw_cpu_bw_ = hw.cpu_bw_gib;
   cfg.hw_measured_ = true;
 }
-//
-// Prints the model and hardware summary.
-//
-static void print_summary(const std::string &path, std::uint64_t vram,
-                          const HardwareProfile &hw, const Recommendation &rec) {
-  const size_t MiB = 1024 * 1024;
-  std::printf("=== Hali model tune ===\n");
-  std::printf("  Model:      %s\n", path.c_str());
-  std::printf("  Total:      %zu MiB\n",
-              (rec.expert_bytes + rec.non_expert_bytes) / MiB);
-  std::printf("  Non-expert: %zu MiB\n", rec.non_expert_bytes / MiB);
-  std::printf("  Experts:    %zu MiB\n", rec.expert_bytes / MiB);
-  std::printf("  Layers:     %d\n", rec.layer_count);
-  std::printf("  VRAM:       %zu MiB\n", vram / MiB);
-  std::printf("  KV est:     %zu MiB\n", rec.kv_bytes / MiB);
-  std::printf("  Upload BW:  %.1f GiB/s%s\n", hw.upload_bw_gib,
-              hw.measured ? " (measured)" : " (default)");
-  std::printf("  CPU BW:     %.1f GiB/s%s\n", hw.cpu_bw_gib,
-              hw.measured ? " (measured)" : " (default)");
-  if (rec.all_experts_fit) {
-    std::printf("  Note:       every expert fits on device, cache disabled\n");
-  }
-  std::printf("======================\n\n");
-}
-//
-// Prints the settings the recommendation was applied to.
-//
-static void print_settings(const HaliConfig &cfg) {
-  std::printf("=== Tuned settings ===\n");
-  std::printf("  gpu_layers:  %d\n", cfg.n_gpu_layers_);
-  std::printf("  n_ctx:       %d\n", cfg.n_ctx_);
-  std::printf("  n_cpu_moe:   %d\n", cfg.n_cpu_moe_);
-  std::printf("  moe_cache:   %d MiB (share %.2f)\n",
-              cfg.moe_cache_mib_, cfg.moe_cache_cpu_share_);
-  std::printf("  mtp:         %s (adaptive=%s)\n",
-              cfg.mtp_enabled_ ? "on" : "off",
-              cfg.mtp_adaptive_ ? "on" : "off");
-  std::printf("  load_mode:   %s\n",
-              cfg.load_mode_ == 1 ? "MMAP" : "AUTO");
-  std::printf("  lazy_mode:   %s\n",
-              cfg.lazy_mode_ == 2 ? "on" : (cfg.lazy_mode_ == 1 ? "auto" : "off"));
-  std::printf("======================\n\n");
-}
-//
-// Convenience: scan GGUF, compute, apply, print summary.
-//
-void tune(HaliConfig &cfg) {
-  const auto &path = cfg.model_path_;
-  std::vector<GgufTensorInfo> tensors;
-  std::uint64_t vram = 0;
-  HardwareProfile hw;
-  if (!gather(path, tensors, vram, hw)) {
-    std::fprintf(stderr, "tune: cannot use %s (model or GPU unavailable)\n",
-                 path.c_str());
-    return;
-  }
-  const Recommendation rec = compute(tensors, vram, hw, cfg.kv_preset_);
-  print_summary(path, vram, hw, rec);
-  apply(cfg, rec);
-  persist_measured(cfg, hw);
-  print_settings(cfg);
-}
+
 //
 // Number of progress stages reported by tune_staged().
 //
 int stage_count() {
   return static_cast<int>(sizeof(kStageNames) / sizeof(kStageNames[0]));
 }
+
 //
-// Same pipeline as tune(), reporting progress stage by stage so a caller can
-// drive a popup. Prints nothing; the caller renders the outcome.
+// Staged pipeline: scan, compute, apply, pre-flight. Reports progress stage by
+// stage so a caller can drive a popup. Prints nothing; the caller renders the
+// outcome. Fills *error with a human-readable reason on failure.
 //
-bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress, bool *aborted) {
+bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress,
+                 bool *aborted, std::string *error) {
   const int total = stage_count();
   auto report = [&](int step) {
     if (on_progress) {
@@ -356,7 +341,13 @@ bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress, bool *aborted) 
   std::uint64_t vram = 0;
   HardwareProfile hw;
   report(1);
-  if (!gather(path, tensors, vram, hw) || stop()) {
+  if (!gather(path, tensors, vram, hw)) {
+    if (error != nullptr) {
+      *error = "cannot use " + path + " (model or GPU unavailable)";
+    }
+    return false;
+  }
+  if (stop()) {
     return false;
   }
   report(2);
@@ -371,12 +362,83 @@ bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress, bool *aborted) 
     return false;
   }
   report(4);
-  if (!preflight(cfg) || stop()) {
+  std::string preflight_error;
+  if (!preflight(cfg, &preflight_error)) {
+    if (error != nullptr) {
+      *error = preflight_error;
+    }
+    return false;
+  }
+  if (stop()) {
     return false;
   }
   report(5);
   return true;
 }
+
+//
+// Threads line for the report. Distinguishes a recommendation that was applied
+// from one ignored because the user set the value by hand. current_threads is
+// the config value from before apply(), so 0 means "was unset".
+//
+static std::string threads_line(int recommended, int current) {
+  if (recommended <= 0) {
+    return "left to the engine";
+  }
+  if (current == recommended) {
+    return std::to_string(recommended);
+  }
+  std::ostringstream oss;
+  oss << recommended << " recommended";
+  if (current > 0) {
+    oss << " (kept your " << current << ")";
+  } else {
+    oss << " (was unset)";
+  }
+  return oss.str();
+}
+
+//
+// Pure formatter: builds a multi-line report string from the scan results.
+// No console output; the caller decides how to render the lines.
+//
+std::string format_report(const std::string &path, std::uint64_t vram,
+                          const HardwareProfile &hw, const Recommendation &rec,
+                          int current_threads) {
+  const size_t MiB = 1024 * 1024;
+  std::ostringstream oss;
+  oss << "=== Hali model tune ===\n";
+  oss << "  Model:      " << path << "\n";
+  oss << "  Total:      "
+      << ((rec.expert_bytes + rec.non_expert_bytes) / MiB) << " MiB\n";
+  oss << "  Non-expert: " << (rec.non_expert_bytes / MiB) << " MiB\n";
+  oss << "  Experts:    " << (rec.expert_bytes / MiB) << " MiB\n";
+  oss << "  Layers:     " << rec.layer_count << "\n";
+  oss << "  VRAM:       " << (vram / MiB) << " MiB\n";
+  oss << "  KV est:     " << (rec.kv_bytes / MiB) << " MiB\n";
+  oss << "  Upload BW:  " << hw.upload_bw_gib << " GiB/s"
+      << (hw.measured ? " (measured)" : " (default)") << "\n";
+  oss << "  CPU BW:     " << hw.cpu_bw_gib << " GiB/s"
+      << (hw.measured ? " (measured)" : " (default)") << "\n";
+  if (rec.all_experts_fit) {
+    oss << "  Note:       every expert fits on device, cache disabled\n";
+  }
+  oss << "=== Tuned settings ===\n";
+  oss << "  gpu_layers:  " << rec.n_gpu_layers << "\n";
+  oss << "  n_ctx:       " << rec.n_ctx << "\n";
+  oss << "  n_cpu_moe:   " << rec.n_cpu_moe << "\n";
+  oss << "  moe_cache:   " << rec.moe_cache_mib << " MiB (share "
+      << rec.moe_cache_cpu_share << ")\n";
+  oss << "  mtp:         " << (rec.mtp_enabled ? "on" : "off")
+      << " (adaptive=" << (rec.mtp_adaptive ? "on" : "off") << ")\n";
+  oss << "  load_mode:   " << (rec.load_mode == 1 ? "MMAP" : "AUTO") << "\n";
+  oss << "  lazy_mode:   " << (rec.lazy_mode ? "on" : "off") << "\n";
+  oss << "  threads:     " << threads_line(rec.n_threads, current_threads)
+      << "\n";
+  oss << "======================";
+  return oss.str();
+}
+
 //
 // Compute a runtime MoE tune report for the given model path.
 // Returns a formatted report string. Empty string on failure.
@@ -391,41 +453,15 @@ std::string compute_runtime(const std::string &model_path) {
   if (!gather(model_path, tensors, vram, hw)) {
     return "tune: cannot use " + model_path + " (model or GPU unavailable)";
   }
-  const size_t MiB = 1024 * 1024;
   const Recommendation rec = compute(tensors, vram, hw);
-  std::ostringstream oss;
-  oss << "=== Hali model tune ===\n";
-  oss << "  Model:      " << model_path << "\n";
-  oss << "  Total:      "
-      << ((rec.expert_bytes + rec.non_expert_bytes) / MiB) << " MiB\n";
-  oss << "  Non-expert: " << (rec.non_expert_bytes / MiB) << " MiB\n";
-  oss << "  Experts:    " << (rec.expert_bytes / MiB) << " MiB\n";
-  oss << "  Layers:     " << rec.layer_count << "\n";
-  oss << "  VRAM:       " << (vram / MiB) << " MiB\n";
-  oss << "  KV est:     " << (rec.kv_bytes / MiB) << " MiB\n";
-  oss << "  Upload BW:  " << hw.upload_bw_gib << " GiB/s"
-      << (hw.measured ? " (measured)" : " (default)") << "\n";
-  oss << "  CPU BW:     " << hw.cpu_bw_gib << " GiB/s"
-      << (hw.measured ? " (measured)" : " (default)") << "\n";
-  oss << "=== Tuned settings ===\n";
-  oss << "  gpu_layers:  " << rec.n_gpu_layers << "\n";
-  oss << "  n_ctx:       " << rec.n_ctx << "\n";
-  oss << "  n_cpu_moe:   " << rec.n_cpu_moe << "\n";
-  oss << "  moe_cache:   " << rec.moe_cache_mib << " MiB (share "
-      << rec.moe_cache_cpu_share << ")\n";
-  oss << "  mtp:         " << (rec.mtp_enabled ? "on" : "off")
-      << " (adaptive=" << (rec.mtp_adaptive ? "on" : "off") << ")\n";
-  oss << "  load_mode:   " << (rec.load_mode == 1 ? "MMAP" : "AUTO") << "\n";
-  oss << "  lazy_mode:   " << (rec.lazy_mode ? "on" : "off") << "\n";
-  oss << "======================";
-  return oss.str();
+  return format_report(model_path, vram, hw, rec);
 }
 //
 // Pre-flight: attempt to load the model with current config settings.
 // Returns true if the model loaded (engine is destroyed on success).
-// Returns false and prints the error if loading failed.
+// Returns false and fills *error with a human-readable reason.
 //
-bool preflight(HaliConfig &cfg) {
+bool preflight(HaliConfig &cfg, std::string *error) {
   auto engine = create_engine();
   ModelLoad load;
   load.model_path = cfg.model_path_;
@@ -452,9 +488,10 @@ bool preflight(HaliConfig &cfg) {
   load.suffix_ngram = cfg.suffix_ngram_;
   load.suffix_max_draft = cfg.suffix_max_draft_;
   if (!engine->load_model(load)) {
-    std::fprintf(stderr, "\n\033[1;31mHali: model pre-flight failed:\033[0m %s\n",
-                 engine->last_error());
-    std::fprintf(stderr, "Reduce gpu_layers, n_ctx, or moe_cache to fit memory.\n\n");
+    if (error != nullptr) {
+      *error = std::string("model pre-flight failed: ") + engine->last_error()
+             + "\nReduce gpu_layers, n_ctx, or moe_cache to fit memory.";
+    }
     return false;
   }
   engine.reset();

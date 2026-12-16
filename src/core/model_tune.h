@@ -12,15 +12,22 @@
 #include <vector>
 #include "engine/engine.h"
 #include "core/config.h"
+#include "core/cpu_info.h"
 namespace model_tune {
 //
 // Hardware characteristics used for MoE cache prediction.
+//
+// Topology rides along with the bandwidth figures so compute() stays a pure
+// function: the caller probes the host once and passes the result in, rather
+// than compute() reaching for /proc itself. An empty Topology means "unknown",
+// which yields no thread recommendation at all.
 //
 struct HardwareProfile {
   float  upload_bw_gib = 10.0f;      // PCIe host-to-GPU bandwidth
   float  cpu_bw_gib = 25.0f;         // CPU system-memory bandwidth
   bool   measured = false;           // figures came from a real probe, not defaults
   size_t compute_reserve_mib = 512;  // compute buffers absent from the weight total
+  cpu_info::Topology topo;           // CPU topology for thread-count derivation
 };
 struct Recommendation {
   int   n_gpu_layers  = 99;
@@ -38,6 +45,25 @@ struct Recommendation {
   int   layer_count = 0;
   size_t kv_bytes = 0;
   bool  all_experts_fit = false;  // experts fit on device: cache not needed
+  // Thread-count derivation. 0 means "no recommendation", so apply() leaves the
+  // config alone and the engine keeps using hardware_concurrency().
+  int   n_threads       = 0;
+  int   n_threads_batch = 0;
+};
+//
+// What apply() actually changed.
+//
+// Thread fields are written only when the config value is 0, so a value the user
+// set by hand is never clobbered. The kept values are reported back so the UI can
+// say "kept your 5" rather than implying the tuner chose it. This is returned
+// rather than stored on Recommendation because apply() takes it by const
+// reference and cannot record a mutation on a const object.
+//
+struct ApplyResult {
+  bool threads_applied       = false;
+  bool threads_batch_applied = false;
+  int  threads_kept          = 0;  // hand-set n_threads_ left untouched
+  int  threads_batch_kept    = 0;  // hand-set n_threads_batch_ left untouched
 };
 //
 // Progress callback for tune_staged(): invoked as (step, total, message)
@@ -58,28 +84,33 @@ Recommendation compute(const std::vector<GgufTensorInfo> &tensors,
 //
 // Apply a recommendation to the config.
 //
-void apply(HaliConfig &cfg, const Recommendation &rec);
+ApplyResult apply(HaliConfig &cfg, const Recommendation &rec);
 //
-// Convenience: scan GGUF, compute, apply, print summary.
-//
-void tune(HaliConfig &cfg);
-//
-// Same pipeline as tune(), but reports progress stage by stage so a caller
-// can drive a popup. Returns false when the model or GPU cannot be used, or
-// when *aborted was set by the caller mid-run.
+// Staged pipeline: scan, compute, apply, pre-flight. Reports progress stage by
+// stage so a caller can drive a popup. Returns false when the model or GPU
+// cannot be used, or when *aborted was set by the caller mid-run. Fills *error
+// with a human-readable reason on failure.
 //
 bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress,
-                 bool *aborted = nullptr);
+                 bool *aborted = nullptr, std::string *error = nullptr);
 //
 // Compute a runtime MoE tune report for the given model path.
 // Returns a formatted report string. Empty string on failure.
 //
 std::string compute_runtime(const std::string &model_path);
 //
+// Pure formatter: builds a multi-line report string from the scan results.
+// No console output; the caller decides how to render the lines.
+//
+std::string format_report(const std::string &path, std::uint64_t vram,
+                          const HardwareProfile &hw,
+                          const Recommendation &rec,
+                          int current_threads = 0);
+//
 // Pre-flight: attempt to load the model with current config settings.
 // Returns true if the model loaded (engine is destroyed on success).
-// Returns false and prints the error if loading failed.
+// Returns false and fills *error with a human-readable reason.
 //
-bool preflight(HaliConfig &cfg);
+bool preflight(HaliConfig &cfg, std::string *error = nullptr);
 } // namespace model_tune
 #endif

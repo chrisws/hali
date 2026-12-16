@@ -229,6 +229,36 @@ static void test_expert_counting() {
   cout << "test_expert_counting passed" << endl;
 }
 //
+// format_report() must produce clean output: no ANSI escapes, no trailing newline.
+//
+static void test_format_report_clean() {
+  auto tensors = moe_tensors(4, 512, 1024);
+  auto rec = model_tune::compute(tensors, 16ULL * 1024 * MiB);
+  model_tune::HardwareProfile hw;
+  auto report = model_tune::format_report("/test/model.gguf", 16ULL * 1024 * MiB, hw, rec);
+  // No ANSI escape sequences.
+  assert(report.find("\033") == std::string::npos);
+  // No trailing newline.
+  assert(!report.empty() && report.back() != '\n');
+  // Contains expected sections.
+  assert(report.find("=== Hali model tune ===") != std::string::npos);
+  assert(report.find("=== Tuned settings ===") != std::string::npos);
+  assert(report.find("======================") != std::string::npos);
+  cout << "test_format_report_clean passed" << endl;
+}
+//
+// preflight() with an unreachable model must fill *error and return false.
+//
+static void test_preflight_error() {
+  HaliConfig cfg;
+  cfg.model_path_ = "/nonexistent/model.gguf";
+  std::string error;
+  bool ok = model_tune::preflight(cfg, &error);
+  assert(!ok);
+  assert(!error.empty());
+  cout << "test_preflight_error passed" << endl;
+}
+//
 // The staged pipeline must report every stage exactly once, in order.
 //
 static void test_stage_count() {
@@ -247,5 +277,7 @@ void model_tune_test() {
   test_compute_reserve_applied();
   test_moe_layout_regex();
   test_expert_counting();
+  test_format_report_clean();
+  test_preflight_error();
   test_stage_count();
 }

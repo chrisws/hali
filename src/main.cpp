@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <cstdlib>
@@ -219,26 +220,38 @@ int main(int argc, char **argv) {
   if (args.do_tune_moe && !cfg.model_path_.empty()) {
     const int total = model_tune::stage_count();
     bool aborted = false;
-    std::string last_stage;
+    std::string tune_error;
     tui.show_progress_modal("Model tune", total);
     const bool ok = model_tune::tune_staged(
         cfg,
         [&](int step, int steps, const std::string &msg) {
           tui.update_progress(step, steps, 0);
           tui.render();
-          last_stage = msg;
           if (tui.poll_escape()) {
             aborted = true;
           }
         },
-        &aborted);
+        &aborted, &tune_error);
     tui.dismiss_progress_modal();
     if (!ok) {
-      tui.append_line(ICON_SYS + (aborted
-          ? "Model tune cancelled"
-          : "Model tune failed at '" + last_stage + "', settings unchanged"));
+      if (aborted) {
+        tui.append_line(ICON_SYS + "Model tune cancelled");
+      } else {
+        tui.append_line(ICON_SYS + tune_error);
+        tui.append_line(ICON_SYS + "Settings unchanged");
+      }
       tui.redraw_all();
     } else {
+      // Show the full report in a popup.
+      std::string report = model_tune::compute_runtime(cfg.model_path_);
+      std::vector<std::string> report_lines;
+      std::istringstream iss(report);
+      std::string line;
+      while (std::getline(iss, line)) {
+        report_lines.push_back(line);
+      }
+      tui.show_report_popup("Model tune", report_lines);
+      // One-line chat confirmation.
       tui.append_line(ICON_SYS + std::format(
           "Model tune: cache {} MiB, share {:.2f}, ctx {}, gpu_layers {}",
           cfg.moe_cache_mib_, cfg.moe_cache_cpu_share_, cfg.n_ctx_,

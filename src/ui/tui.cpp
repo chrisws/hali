@@ -577,6 +577,74 @@ void Tui::dismiss_modal_popup() {
 }
 
 //
+// ─── Report Popup ───────────────────────────────────────────────────
+// Centred floating plane sized to fit multi-line report content.
+// Blocks until the user presses Enter or Esc, then dismisses itself.
+//
+void Tui::show_report_popup(const std::string &title,
+                             const std::vector<std::string> &lines) {
+  if (lines.empty()) {
+    return;
+  }
+  // Find the longest line to size the popup width.
+  size_t max_len = 0;
+  for (const auto &line : lines) {
+    if (line.size() > max_len) {
+      max_len = line.size();
+    }
+  }
+  // Clamp popup dimensions to terminal.
+  int popup_w = std::min(static_cast<int>(max_len) + 4, term_cols_ - 4);
+  popup_w = std::max(popup_w, 20);
+  int popup_h = static_cast<int>(lines.size()) + 2;
+  popup_h = std::min(popup_h, term_rows_ - 4);
+  popup_h = std::max(popup_h, 5);
+  int py = std::max(0, (term_rows_ - popup_h) / 2);
+  int px = std::max(0, (term_cols_ - popup_w) / 2);
+  ncplane_options opts{};
+  opts.y    = py;
+  opts.x    = px;
+  opts.rows = static_cast<unsigned>(popup_h);
+  opts.cols = static_cast<unsigned>(popup_w);
+  modal_plane_ = ncplane_create(stdpl_, &opts);
+  if (!modal_plane_) {
+    return;
+  }
+  draw_popup_box(modal_plane_, popup_h, popup_w);
+  auto tc = theme_->get_popup_color();
+  auto bg = theme_->get_popup_background();
+  uint64_t text_ch = NCCHANNELS_INITIALIZER(tc.r, tc.g, tc.b, bg.r, bg.g, bg.b);
+  // Title on row 0.
+  ncplane_set_channels(modal_plane_, text_ch);
+  ncplane_putstr_yx(modal_plane_, 0, 2, title.c_str());
+  // Content lines starting at row 2.
+  int max_line = popup_w - 4;
+  for (size_t i = 0; i < lines.size() && static_cast<int>(i) + 2 < popup_h; i++) {
+    std::string display = lines[i];
+    if (static_cast<int>(display.size()) > max_line) {
+      display = display.substr(0, max_line);
+    }
+    ncplane_putstr_yx(modal_plane_, static_cast<int>(i) + 2, 2, display.c_str());
+  }
+  // Hint line at the bottom.
+  uint32_t dim_r = tc.r * 60 / 100;
+  uint32_t dim_g = tc.g * 60 / 100;
+  uint32_t dim_b = tc.b * 60 / 100;
+  uint64_t hint_ch = NCCHANNELS_INITIALIZER(dim_r, dim_g, dim_b, bg.r, bg.g, bg.b);
+  ncplane_set_channels(modal_plane_, hint_ch);
+  ncplane_putstr_yx(modal_plane_, popup_h - 1, 2, "Press Enter or Esc to close");
+  notcurses_render(nc_);
+  // Block until Enter or Esc.
+  for (;;) {
+    InputEvent ev = get_event();
+    if (ev.is(Key::ENTER) || ev.is(Key::NL) || ev.is(Key::CR) ||
+        ev.is(Key::ESCAPE)) {
+      break;
+    }
+  }
+  dismiss_modal_popup();
+}
+//
 // ─── Progress Modal ─────────────────────────────────────────────────
 //
 void Tui::show_progress_modal(const std::string &, int total) {

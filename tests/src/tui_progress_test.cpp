@@ -8,6 +8,7 @@
 
 #include <iostream>
 #include <cassert>
+#include <vector>
 #include <string>
 
 #include "tui.h"
@@ -18,6 +19,9 @@ int tui_stub_progress_total();
 int tui_stub_progress_current();
 int tui_stub_progress_chunks();
 bool tui_stub_progress_active();
+std::string tui_stub_report_title();
+std::vector<std::string> tui_stub_report_lines();
+bool tui_stub_report_visible();
 
 //
 // test: show_progress_modal initializes state
@@ -153,6 +157,22 @@ static void test_progress_lifecycle() {
   std::cout << "test_progress_lifecycle passed" << std::endl;
 }
 
+//
+// test: show_report_popup records title and lines for inspection
+//
+static void test_report_popup_records() {
+  Tui tui;
+  const std::vector<std::string> lines = {
+    "=== Hali model tune ===",
+    "  Model:      /tmp/sample.gguf",
+    "======================",
+  };
+  tui.show_report_popup("MoE Tune Preview", lines);
+  assert(tui_stub_report_visible());
+  assert(tui_stub_report_title() == "MoE Tune Preview");
+  assert(tui_stub_report_lines() == lines);
+  std::cout << "test_report_popup_records passed" << std::endl;
+}
 void tui_progress_test() {
   test_progress_show();
   test_progress_update();
@@ -161,4 +181,5 @@ void tui_progress_test() {
   test_poll_escape_pressed();
   test_progress_bar_math();
   test_progress_lifecycle();
+  test_report_popup_records();
 }

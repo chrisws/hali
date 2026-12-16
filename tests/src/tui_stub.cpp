@@ -61,6 +61,16 @@ void Tui::dismiss_modal_popup() {
   // no-op in tests
 }
 
+// ── report popup stub (records content for tests) ─────────────
+static std::string stub_report_title;
+static std::vector<std::string> stub_report_lines;
+static bool stub_report_visible = false;
+void Tui::show_report_popup(const std::string &title,
+                            const std::vector<std::string> &lines) {
+  stub_report_title = title;
+  stub_report_lines = lines;
+  stub_report_visible = true;
+}
 void Tui::toggle_theme() {
   // no-op in tests
 }
@@ -129,6 +139,9 @@ int tui_stub_progress_total() { return stub_progress_total; }
 int tui_stub_progress_current() { return stub_progress_current; }
 int tui_stub_progress_chunks() { return stub_progress_chunks; }
 bool tui_stub_progress_active() { return stub_progress_active; }
+std::string tui_stub_report_title() { return stub_report_title; }
+std::vector<std::string> tui_stub_report_lines() { return stub_report_lines; }
+bool tui_stub_report_visible() { return stub_report_visible; }
 
 namespace ui {
 void settings(Tui &tui, HaliConfig &cfg) {

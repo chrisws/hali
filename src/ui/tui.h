@@ -431,6 +431,11 @@ class Tui final: TuiContext {
     show_modal_popup("⏳ Loading… ", message);
   }
   void dismiss_modal_popup();
+  // ── report popup (multi-line, blocks until Enter/Esc) ─────────────
+  // Centred floating plane sized to fit the report lines. Blocks until the
+  // user presses Enter or Esc, then dismisses itself.
+  void show_report_popup(const std::string &title,
+                         const std::vector<std::string> &lines);
 
   // ── progress modal (0-100% bar, Escape to abort) ──────────────
   // Shows a modal with a progress bar. Returns immediately.

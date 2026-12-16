@@ -231,6 +231,7 @@ void ToolCallSanitizer::strip_artifact_tags(std::string &s) {
   }
   s = cleaned;
 }
+
 void ToolCallSanitizer::sanitize(std::string &tool) {
   // Find the last <function= tag anywhere in the string (not just at pos 0).
   // Models may emit prose before the tag; we discard everything before it.
@@ -243,6 +244,7 @@ void ToolCallSanitizer::sanitize(std::string &tool) {
   }
   tool = utils::trim(tool);
 }
+
 std::string ToolCallSanitizer::sanitize_name(const std::string &op) {
   std::string result = op;
   if (const auto pos = result.rfind("<function="); pos != std::string::npos) {

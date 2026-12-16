@@ -66,17 +66,22 @@ static void slash_model(const std::string &rest, HaliConfig &cfg, Agent &agent, 
 }
 
 //
-// /tune-moe – scan GGUF for MoE experts and recommend cache settings
+// /tune-moe – scan GGUF for MoE experts and preview cache settings.
+// Read-only: shows what the tuner would recommend for a model, without
+// applying settings, persisting measurements or saving to disk. Takes an
+// optional path so a model other than the loaded one can be probed.
 //
 static void slash_tune_moe(const std::string &rest, HaliConfig &cfg, Agent &agent, Tui &tui) {
   std::string path = rest.empty() ? cfg.model_path_ : rest;
   std::string result = model_tune::compute_runtime(path);
+  std::vector<std::string> lines;
   std::istringstream iss(result);
   std::string line;
   while (std::getline(iss, line)) {
-    tui.append_line(ICON_SYS + line);
+    lines.push_back(line);
   }
-  tui.redraw_all();
+  // show_report_popup() dismisses itself and redraws on Enter/Esc.
+  tui.show_report_popup("MoE Tune Preview", lines);
 }
 
 //
