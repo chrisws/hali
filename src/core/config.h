@@ -78,6 +78,9 @@ struct HaliConfig {
   int   moe_cache_mib_  = 0;   // MoE expert cache size in MiB, 0=disabled
   float moe_cache_cpu_share_ = 0.0f; // share of misses on CPU, 0..1
   int   n_cpu_moe_      = 0;   // MoE layers forced to CPU (0=auto)
+  float hw_upload_bw_   = 0.0f; // probed PCIe host->GPU GiB/s, 0 = use default
+  float hw_cpu_bw_      = 0.0f; // probed CPU memory GiB/s, 0 = use default
+  bool  hw_measured_    = false; // true when the figures above were probed
   int   penalty_last_n_ = 256;
   int   rag_top_k_      = 5;
   bool  rag_enabled_    = true;

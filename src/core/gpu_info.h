@@ -34,5 +34,9 @@ float cpu_bandwidth_gib();
 void set_upload_bandwidth(float gib);
 // Override the estimated CPU bandwidth (e.g. from a benchmark).
 void set_cpu_bandwidth(float gib);
+// True when an external probe supplied the bandwidth figures. Lets the tuner
+// tell measured values from its built-in defaults and persist the measured ones.
+bool has_upload_override();
+bool has_cpu_override();
 } // namespace gpu_info
 #endif

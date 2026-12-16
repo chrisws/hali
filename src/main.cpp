@@ -149,14 +149,18 @@ int main(int argc, char **argv) {
   if (!cli_model.empty()) {
     cfg.model_path_ = cli_model;
   }
+  // Restore probed bandwidth so the tuner works from measured figures rather
+  // than its built-in defaults.
+  if (cfg.hw_upload_bw_ > 0.0f) {
+    gpu_info::set_upload_bandwidth(cfg.hw_upload_bw_);
+  }
+  if (cfg.hw_cpu_bw_ > 0.0f) {
+    gpu_info::set_cpu_bandwidth(cfg.hw_cpu_bw_);
+  }
 
   // ── Tune all params for optimal model+GPU fit ─────────────────────
-  if (args.do_tune_moe && !cfg.model_path_.empty()) {
-    model_tune::tune(cfg);
-    if (!model_tune::preflight(cfg)) {
-      std::exit(1);
-    }
-  }
+  // Deferred until the TUI is up so the run can report progress in a popup;
+  // see the "Tune model fit" block after ui::welcome().
 
   // ── Load user-approved RUN commands ──────────────────────────────
   cfg.user_run_allowed_.load(RunAllowed::default_path(cfg.sandbox_));
@@ -209,6 +213,44 @@ int main(int argc, char **argv) {
   // Load persisted input history so up-arrow works across sessions.
   tui.history_load(history_path(cfg.sandbox_));
   ui::welcome(tui, cfg);
+  // ── Tune model fit (opt-in: -t / --tune-moe) ──────────────────────
+  // Runs inside a progress popup, then writes the tuned settings back to the
+  // loaded config file so the next start does not have to re-derive them.
+  if (args.do_tune_moe && !cfg.model_path_.empty()) {
+    const int total = model_tune::stage_count();
+    bool aborted = false;
+    std::string last_stage;
+    tui.show_progress_modal("Model tune", total);
+    const bool ok = model_tune::tune_staged(
+        cfg,
+        [&](int step, int steps, const std::string &msg) {
+          tui.update_progress(step, steps, 0);
+          tui.render();
+          last_stage = msg;
+          if (tui.poll_escape()) {
+            aborted = true;
+          }
+        },
+        &aborted);
+    tui.dismiss_progress_modal();
+    if (!ok) {
+      tui.append_line(ICON_SYS + (aborted
+          ? "Model tune cancelled"
+          : "Model tune failed at '" + last_stage + "', settings unchanged"));
+      tui.redraw_all();
+    } else {
+      tui.append_line(ICON_SYS + std::format(
+          "Model tune: cache {} MiB, share {:.2f}, ctx {}, gpu_layers {}",
+          cfg.moe_cache_mib_, cfg.moe_cache_cpu_share_, cfg.n_ctx_,
+          cfg.n_gpu_layers_));
+      if (cfg.save_settings()) {
+        tui.append_line(ICON_SYS + "Tuned settings saved to " + cfg.settings_path());
+      } else {
+        tui.append_line(ICON_SYS + "Failed to save tuned settings");
+      }
+      tui.redraw_all();
+    }
+  }
 
   // ── Init WebDev ───────────────────────────────────────────────────
   if (cfg.web_enabled_) {

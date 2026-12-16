@@ -25,6 +25,7 @@
 #include "logging.h"
 #include "string_utils.h"
 #include "gpu_info.h"
+#include "moe_layout.h"
 
 constexpr int MAX_REPEAT = 50;
 
@@ -229,14 +230,21 @@ bool Llama::load_model(const LlamaLoad &load) {
   if (load.mtp_enabled) {
     mparams.load_mtp = true;
   }
-  if (load.n_cpu_moe > 0) {
-    static const char * kExpsRegex = "\\.ffn_(up|down|gate|gate_up)_(ch|)exps";
+  if (load.n_cpu_moe > 0 || load.moe_cache_size > 0) {
+    // Shared with src/core/model_tune.cpp so the tuner sizes the cache from
+    // exactly the tensors the engine places in host memory.
     static std::vector<llama_model_tensor_buft_override> cpu_moe_ovr;
     cpu_moe_ovr.clear();
-    cpu_moe_ovr.push_back({ kExpsRegex, ggml_backend_cpu_buffer_type() });
+    cpu_moe_ovr.push_back({ moe_layout::kExpsRegex, ggml_backend_cpu_buffer_type() });
     cpu_moe_ovr.push_back({ nullptr, nullptr });
     mparams.tensor_buft_overrides = cpu_moe_ovr.data();
-    log_write(LEVEL_INFO, "llama", "HALI: n_cpu_moe=%d (experts on CPU)", load.n_cpu_moe);
+    if (load.n_cpu_moe > 0) {
+      log_write(LEVEL_INFO, "llama", "HALI: n_cpu_moe=%d (experts on CPU)", load.n_cpu_moe);
+    }
+    if (load.moe_cache_size > 0) {
+      log_write(LEVEL_INFO, "llama", "HALI: moe_cache=%zu MiB (experts on CPU for cache)",
+                load.moe_cache_size / (1024*1024));
+    }
   }
 
   _last_error.clear();

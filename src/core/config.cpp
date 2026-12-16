@@ -183,6 +183,9 @@ void HaliConfig::load_settings() {
     model.get_int("moe_cache_mib", moe_cache_mib_);
     model.get_float("moe_cache_cpu_share", moe_cache_cpu_share_);
     model.get_int("n_cpu_moe", n_cpu_moe_);
+    model.get_float("hw_upload_bw", hw_upload_bw_);
+    model.get_float("hw_cpu_bw", hw_cpu_bw_);
+    model.get_bool("hw_measured", hw_measured_);
     std::string rope_str;
     model.get_str("rope_scaling", rope_str);
     rope_scaling_type_ = to_rope_type(rope_str);
@@ -794,6 +797,9 @@ std::string HaliConfig::introspect() const {
   model.set_int("moe_cache_mib", moe_cache_mib_);
   model.set_float("moe_cache_cpu_share", moe_cache_cpu_share_);
   model.set_int("n_cpu_moe", n_cpu_moe_);
+  model.set_float("hw_upload_bw", hw_upload_bw_);
+  model.set_float("hw_cpu_bw", hw_cpu_bw_);
+  model.set_bool("hw_measured", hw_measured_);
   model.set_str("rope_scaling", rope_type_to_string(rope_scaling_type_));
   model.set_float("rope_freq_scale", rope_freq_scale_);
   model.set_bool("thinking", thinking_);

@@ -47,4 +47,10 @@ namespace gpu_info {
   void set_cpu_bandwidth(float gib) {
     s_cpu_bw_override = gib;
   }
+  bool has_upload_override() {
+    return s_upload_bw_override > 0.0f;
+  }
+  bool has_cpu_override() {
+    return s_cpu_bw_override > 0.0f;
+  }
 } // namespace gpu_info

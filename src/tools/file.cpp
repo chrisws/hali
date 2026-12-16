@@ -99,16 +99,59 @@ static bool isBalanced(const std::string& code) {
 }
 
 //
+// True when position i begins a line in text.
+//
+// Structural markers must sit at column 0. The parser used to test them at
+// every character position, so a banner rule such as a printf summary line
+// inside a patch body was read as a separator and truncated the blocks.
+//
+bool markerAtLineStart(const std::string &text, size_t i) {
+  return (i == 0) || (text[i - 1] == '\n');
+}
+//
+// True when the boundary marker at i occupies its whole line, trailing spaces
+// allowed. A longer run of '=' is a banner, not a separator.
+//
+bool isBoundaryLine(const std::string &text, size_t i) {
+  size_t j = i + PATCH_BOUNDARY.length();
+  while (j < text.length() && text[j] == ' ') {
+    j++;
+  }
+  return (j == text.length()) || (text[j] == '\n');
+}
+//
+// True when text carries a conflict marker on a line of its own.
+//
+bool hasConflictMarker(const std::string &text) {
+  for (size_t i = 0; i < text.length(); ++i) {
+    if (!markerAtLineStart(text, i)) {
+      continue;
+    }
+    if (text.compare(i, PATCH_BOUNDARY.length(), PATCH_BOUNDARY) == 0 &&
+        isBoundaryLine(text, i)) {
+      return true;
+    }
+    if (text.compare(i, PATCH_BEGIN.length(), PATCH_BEGIN) == 0) {
+      return true;
+    }
+    if (text.compare(i, PATCH_END.length(), PATCH_END) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+//
 // Parse patch_str to extract OLD and NEW blocks
 //
-static std::pair<std::string, std::string> parsePatch(const std::string &patch_str) {
+std::pair<std::string, std::string> parsePatch(const std::string &patch_str) {
   std::string old_block;
   std::string new_block;
   bool in_old = false;
   bool in_new = false;
 
   for (size_t i = 0; i < patch_str.length(); ++i) {
-    if (patch_str.substr(i, PATCH_BEGIN.length()) == PATCH_BEGIN) {
+    if (markerAtLineStart(patch_str, i) &&
+        patch_str.substr(i, PATCH_BEGIN.length()) == PATCH_BEGIN) {
       in_old = true;
       in_new = false;
       i += PATCH_BEGIN.length();
@@ -116,7 +159,9 @@ static std::pair<std::string, std::string> parsePatch(const std::string &patch_s
       continue;
     }
 
-    if (patch_str.substr(i, PATCH_BOUNDARY.length()) == PATCH_BOUNDARY) {
+    if (markerAtLineStart(patch_str, i) &&
+        isBoundaryLine(patch_str, i) &&
+        patch_str.substr(i, PATCH_BOUNDARY.length()) == PATCH_BOUNDARY) {
       in_old = false;
       in_new = true;
       i += PATCH_BOUNDARY.length();
@@ -124,7 +169,8 @@ static std::pair<std::string, std::string> parsePatch(const std::string &patch_s
       continue;
     }
 
-    if (patch_str.substr(i, PATCH_END.length()) == PATCH_END) {
+    if (markerAtLineStart(patch_str, i) &&
+        patch_str.substr(i, PATCH_END.length()) == PATCH_END) {
       in_new = false;
       i += PATCH_END.length();
       while (i < patch_str.length() && patch_str[i] != '\n') i++;
@@ -251,10 +297,9 @@ std::string tool_patch_validate(const std::string& filename, const std::string& 
     std::string file_content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     file.close();
 
-    // Check for conflict markers in the file itself
-    if (file_content.find(PATCH_BEGIN) != std::string::npos ||
-        file_content.find(PATCH_BOUNDARY) != std::string::npos ||
-        file_content.find(PATCH_END) != std::string::npos) {
+    // Check for conflict markers in the file itself. Only markers on a line of
+    // their own count, so a banner rule inside the source is not a conflict.
+    if (hasConflictMarker(file_content)) {
       result = "File contains conflict markers.";
     } else {
       auto [old_block, new_block] = parsePatch(patch_str);
@@ -362,9 +407,7 @@ std::string tool_write_validate(const std::string &path, const std::string &data
   }
 
   if (utils::is_blank(result)) {
-    if (data.find(PATCH_BEGIN) != std::string::npos ||
-        data.find(PATCH_BOUNDARY) != std::string::npos ||
-        data.find(PATCH_END) != std::string::npos) {
+    if (hasConflictMarker(data)) {
       return "Warning: data contains patch conflict markers.";
     }
   }

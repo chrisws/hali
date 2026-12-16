@@ -83,6 +83,7 @@ void file_ext_test();
 void model_scan_test();
 void stats_screen_test();
 void model_tune_test();
+void patch_test();
 
 int main() {
   log_open_console();
@@ -128,6 +129,7 @@ int main() {
   run_htp_test("model_scan", model_scan_test);
   run_htp_test("stats_screen", stats_screen_test);
   run_htp_test("model_tune", model_tune_test);
+  run_htp_test("patch", patch_test);
 
   return g_failures ? 1 : 0;
 }
