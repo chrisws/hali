@@ -88,6 +88,9 @@ bool Agent::setup_model() {
   load.offload_kqv = cfg_.offload_kqv_;
   load.load_mode = cfg_.load_mode_;
   load.lazy_mode = cfg_.lazy_mode_;
+  load.moe_cache_size = (size_t)cfg_.moe_cache_mib_ * 1024 * 1024;
+  load.moe_cache_cpu_share = cfg_.moe_cache_cpu_share_;
+  load.n_cpu_moe = cfg_.n_cpu_moe_;
   load.kv_cache_preset = cfg_.kv_preset_;
   load.mtp_enabled = cfg_.mtp_enabled_;
   load.mtp_n_max = cfg_.mtp_n_max_;

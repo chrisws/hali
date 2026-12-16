@@ -1792,6 +1792,45 @@ static void test_extract_tool_call_parameter_invoke() {
 }
 
 //
+
+static void test_search_overlapping_context() {
+  const string test_file = "/tmp/hali_test_overlap_ctx.txt";
+  {
+    ofstream out(test_file);
+    out << "alpha\n";
+    out << "beta\n";
+    out << "gamma\n";
+    out << "delta\n";
+    out << "epsilon\n";
+    out << "zeta\n";
+    out << "eta\n";
+    out << "theta\n";
+    out << "iota\n";
+    out << "kappa\n";
+  }
+  // Two matches (alpha line 0, zeta line 5) with context=3
+  // Windows: [0,3] and [2,8] — overlap on lines 2,3
+  SearchFlags f = parse_search_flags("--context=3");
+  string result = search_single_file(test_file, "alpha|zeta", f);
+  // Each line must appear exactly once
+  assert(count(result.begin(), result.end(), '\n') >= 7); // at least 7 lines printed
+  // gamma and delta are in the overlap — must not be duplicated
+  int gamma_count = 0, delta_count = 0;
+  istringstream iss(result);
+  string line;
+  while (getline(iss, line)) {
+    if (line.find("gamma") != string::npos) gamma_count++;
+    if (line.find("delta") != string::npos) delta_count++;
+  }
+  assert(gamma_count == 1);
+  assert(delta_count == 1);
+  // Both match lines present
+  assert(result.find("alpha") != string::npos);
+  assert(result.find("zeta") != string::npos);
+  remove(test_file.c_str());
+  cout << "test_search_overlapping_context passed" << endl;
+}
+
 // Top-level test entry point
 //
 
@@ -1827,6 +1866,7 @@ void agent_utils_test() {
   RUN_TEST(test_search_alternation);
   RUN_TEST(test_tool_search_alternation);
   RUN_TEST(test_search_cannot_execute_shell);
+  RUN_TEST(test_search_overlapping_context);
   RUN_TEST(test_tool_search);
   RUN_TEST(test_tool_search_name);
   RUN_TEST(test_tool_search_line_count_dir);

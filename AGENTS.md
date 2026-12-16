@@ -17,3 +17,6 @@ You are helping to improve yourself with guidance from the user
 - write static helper at the top of a module, and class methods at the bottom
 - avoid writing overly long functions, break functionality into separate smaller helper modules
 - the maximum allowed line length is 120 characters
+- never #include llama.cpp sources in any file other than src/engine/llama/*.cpp/.h 
+  - make any corresponding changes to DI layer src/engine/engine.h when required
+

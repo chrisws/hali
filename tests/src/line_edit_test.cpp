@@ -176,6 +176,20 @@ static void test_write_unquoted_content_unchanged() {
   teardown_sandbox();
 }
 
+
+static void test_write_unescapes_quoted_content() {
+  setup_sandbox();
+  write_test_pom(SANDBOX + "/pom.xml");
+
+  string result = line_edit_exec(SANDBOX, "write",
+    "pom.xml 4 \"hello \\\"world\\\" \\\\n\\\"");
+  assert(result.find("OK") == 0);
+
+  string content = read_test_file(SANDBOX + "/pom.xml");
+  assert(content.find("hello \"world\" \\n") != string::npos);
+  teardown_sandbox();
+}
+
 static void test_write_out_of_range() {
   setup_sandbox();
   write_test_pom(SANDBOX + "/pom.xml");
@@ -848,6 +862,7 @@ void line_edit_test() {
   RUN_TEST(test_write_preserves_indentation);
   RUN_TEST(test_write_strips_surrounding_quotes);
   RUN_TEST(test_write_unquoted_content_unchanged);
+  RUN_TEST(test_write_unescapes_quoted_content);
   RUN_TEST(test_write_out_of_range);
   RUN_TEST(test_write_empty_file);
   RUN_TEST(test_write_returns_context);

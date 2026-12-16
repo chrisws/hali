@@ -18,6 +18,7 @@
 
 #include "core/config.h"
 #include "core/agent.h"
+#include "core/model_tune.h"
 #include "ui/tui.h"
 #include "ui/icon.h"
 #include "ui_text.h"
@@ -60,6 +61,20 @@ static void slash_model(const std::string &rest, HaliConfig &cfg, Agent &agent, 
     std::string sysp = cfg.build_system_prompt();
     agent.reset_conversation(sysp);
     cfg.save_settings();
+  }
+  tui.redraw_all();
+}
+
+//
+// /tune-moe – scan GGUF for MoE experts and recommend cache settings
+//
+static void slash_tune_moe(const std::string &rest, HaliConfig &cfg, Agent &agent, Tui &tui) {
+  std::string path = rest.empty() ? cfg.model_path_ : rest;
+  std::string result = model_tune::compute_runtime(path);
+  std::istringstream iss(result);
+  std::string line;
+  while (std::getline(iss, line)) {
+    tui.append_line(ICON_SYS + line);
   }
   tui.redraw_all();
 }
@@ -792,6 +807,10 @@ void handle_slash(const std::string &input, HaliConfig &cfg, Agent &agent, Tui &
     slash_model(rest, cfg, agent, tui);
     return;
   }
+  if (verb == "/tune-moe") {
+    slash_tune_moe(rest, cfg, agent, tui);
+    return;
+  }
   if (verb == "/embed") {
     slash_embed(rest, cfg, agent, tui);
     return;
@@ -914,6 +933,7 @@ void handle_slash(const std::string &input, HaliConfig &cfg, Agent &agent, Tui &
 const std::vector<SlashCommand> &slash_commands() {
   static const std::vector<SlashCommand> commands = {
     {"/model",    "[path]",            "load a GGUF model (picker if no path)", "Model"},
+    {"/tune-moe", "",                  "scan MoE experts, recommend cache settings", "Model"},
     {"/embed",    "[path]",            "load an embedding model (picker if no path)", "Model"},
     {"/rag",      "[path]",            "index file or directory (picker if no path)", "Model"},
     {"/memory",   "",                  "KV / VRAM / layer stats", "Model"},

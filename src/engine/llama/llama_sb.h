@@ -265,6 +265,8 @@ struct Llama : public Engine {
 
   //  returns the embedding dimension for the loaded model
   int get_embed_dim() const override { return _model != nullptr ? llama_model_n_embd(_model) : 0; }
+  // GGUF tensor inspection (DI layer)
+  vector<GgufTensorInfo> get_gguf_tensors(const string &path) const override;
 
   // MTP (Multi-Token Prediction) speculative decoding
   bool is_mtp_enabled() const { return _mtp.enabled; }

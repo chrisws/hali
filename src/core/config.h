@@ -75,6 +75,9 @@ struct HaliConfig {
   int   n_threads_batch_= 0;
   int   load_mode_      = -1;  // -1=AUTO, 0=NONE, 1=MMAP, 2=MLOCK, 3=MMAP_MLOCK, 4=DIRECT_IO
   int   lazy_mode_      = 1;   // 0=OFF, 1=AUTO, 2=ON
+  int   moe_cache_mib_  = 0;   // MoE expert cache size in MiB, 0=disabled
+  float moe_cache_cpu_share_ = 0.0f; // share of misses on CPU, 0..1
+  int   n_cpu_moe_      = 0;   // MoE layers forced to CPU (0=auto)
   int   penalty_last_n_ = 256;
   int   rag_top_k_      = 5;
   bool  rag_enabled_    = true;

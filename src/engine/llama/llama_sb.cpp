@@ -17,6 +17,7 @@
 
 #include "ggml-cuda.h"
 #include "ggml-backend.h"
+#include "gguf.h"
 #include "llama.h"
 #include "log.h"
 
@@ -228,6 +229,15 @@ bool Llama::load_model(const LlamaLoad &load) {
   if (load.mtp_enabled) {
     mparams.load_mtp = true;
   }
+  if (load.n_cpu_moe > 0) {
+    static const char * kExpsRegex = "\\.ffn_(up|down|gate|gate_up)_(ch|)exps";
+    static std::vector<llama_model_tensor_buft_override> cpu_moe_ovr;
+    cpu_moe_ovr.clear();
+    cpu_moe_ovr.push_back({ kExpsRegex, ggml_backend_cpu_buffer_type() });
+    cpu_moe_ovr.push_back({ nullptr, nullptr });
+    mparams.tensor_buft_overrides = cpu_moe_ovr.data();
+    log_write(LEVEL_INFO, "llama", "HALI: n_cpu_moe=%d (experts on CPU)", load.n_cpu_moe);
+  }
 
   _last_error.clear();
   _log_level = load.log_level;
@@ -266,6 +276,9 @@ bool Llama::load_model(const LlamaLoad &load) {
 
     // keep KV cache on GPU
     cparams.offload_kqv = load.offload_kqv;
+    // MoE expert cache
+    cparams.moe_cache_size = load.moe_cache_size;
+    cparams.moe_cache_cpu_share = load.moe_cache_cpu_share;
 
     // use full-size SWA cache
     cparams.swa_full = true;
@@ -881,4 +894,28 @@ void Llama::set_decode_error(int32_t error, int index, int num_tokens) {
     auto message = error == 2 ? "abort" : error == -1 ? "invalid" : "fatal";
     set_last_error(std::format("Failed to decode batch. batchNo:{} error:'{}'", index, message));
   }
+}
+vector<GgufTensorInfo> Llama::get_gguf_tensors(const string &path) const {
+  return engine_get_gguf_tensors(path);
+}
+vector<GgufTensorInfo> engine_get_gguf_tensors(const string &path) {
+  vector<GgufTensorInfo> result;
+  struct gguf_init_params params = { false, nullptr };
+  struct gguf_context *ctx = gguf_init_from_file(path.c_str(), params);
+  if (!ctx) {
+    return result;
+  }
+  int64_t n_tensors = gguf_get_n_tensors(ctx);
+  for (int64_t i = 0; i < n_tensors; i++) {
+    const char *name = gguf_get_tensor_name(ctx, i);
+    if (!name) continue;
+    result.push_back({ name, gguf_get_tensor_size(ctx, i) });
+  }
+  gguf_free(ctx);
+  return result;
+}
+
+uint64_t engine_detect_vram() {
+  ggml_backend_load_all();
+  return vram_bytes();
 }

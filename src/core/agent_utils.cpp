@@ -664,11 +664,12 @@ std::string search_single_file(const std::string &filepath, const std::string &p
       start = std::max(start, range_start);
     }
 
-    // A separator marks a gap between printed context blocks. With --context=0
-    // every hit is a single line on its own, so a plain list reads better than
-    // a column of "--" rows.
-    if (flags.context > 0 && match_count > 1 && start > last_end) {
-      oss << "--\n";
+    if (flags.context > 0 && match_count > 1) {
+      if (start > last_end) {
+        oss << "--\n";
+      }
+      // Overlapping windows: only print lines not yet shown
+      start = std::max(start, last_end + 1);
     }
 
     for (size_t j = start; j <= end; j++) {

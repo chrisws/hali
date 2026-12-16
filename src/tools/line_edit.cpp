@@ -211,6 +211,24 @@ static bool parse_file_range(const std::string &sandbox, const std::string &a2,
   return true;
 }
 
+// Unescape backslash sequences in quoted content: \\ → \, \" → "
+// Other backslash sequences (e.g. \n) are left as literal characters.
+static std::string unescape_quoted(const std::string &s) {
+  std::string out;
+  out.reserve(s.size());
+  for (size_t i = 0; i < s.size(); i++) {
+    if (s[i] == '\\' && i + 1 < s.size()) {
+      char next = s[i + 1];
+      if (next == '\\' || next == '"') {
+        out += next;
+        i++;
+        continue;
+      }
+    }
+    out += s[i];
+  }
+  return out;
+}
 // Parse "file <N|N,M> content" from a2, for write and insert. The line token
 // may name a single line or an inclusive range; 'content' is whatever follows
 // it, including any spaces.
@@ -243,6 +261,7 @@ static bool parse_file_line_content(const std::string &sandbox, const std::strin
   // the quotes are not part of the intended line text.
   if (content.size() >= 2 && content.front() == '"' && content.back() == '"') {
     content = content.substr(1, content.size() - 2);
+    content = unescape_quoted(content);
   }
 
   path = utils::resolve_path(sandbox, file);

@@ -69,6 +69,9 @@ struct ModelLoad {
   KVCachePreset kv_cache_preset;
   int   load_mode = -1;          // -1=AUTO, 0=NONE, 1=MMAP, 2=MLOCK, 3=MMAP_MLOCK, 4=DIRECT_IO
   int   lazy_mode = 1;           // 0=OFF, 1=AUTO, 2=ON
+  int   n_cpu_moe = 0;           // number of MoE layers to run on CPU (0=auto)
+  size_t moe_cache_size = 0;     // device cache bytes for MoE experts, 0=disabled
+  float  moe_cache_cpu_share = 0.0f; // share of misses on CPU, 0..1
   bool mtp_enabled = true;
   int  mtp_n_max = 3;
   int  mtp_n_min = 0;
@@ -78,6 +81,10 @@ struct ModelLoad {
   bool suffix_enabled = false;
   int  suffix_ngram = 4;
   int  suffix_max_draft = 2;
+};
+struct GgufTensorInfo {
+  string name;
+  size_t size;
 };
 
 // ---------------------------------------------------------------------------
@@ -125,6 +132,8 @@ struct Engine {
   // --- model info ----------------------------------------------------------
   virtual bool is_gemma_4() const { return false; }
   virtual bool is_can_shift() const { return false; }
+  // --- GGUF inspection (no gguf.h types leak) -------------------------------
+  virtual vector<GgufTensorInfo> get_gguf_tensors(const string &path) const { return {}; }
 
   // --- MTP best-settings (for persistence on exit) -------------------------
   virtual bool  mtp_has_best() const { return false; }
@@ -181,5 +190,10 @@ struct ModelIter {
 // engine-level error occurs (e.g. OOM in ggml). Each backend
 // (llama) provides its own implementation.
 void engine_set_abort_callback(void (*cb)(const char *msg));
+// Read GGUF tensor metadata from a file (no Engine instance required).
+// Returns an empty vector on failure.
+vector<GgufTensorInfo> engine_get_gguf_tensors(const string &path);
+// Detect total GPU VRAM in bytes (0 if no GPU). Safe to call before model load.
+uint64_t engine_detect_vram();
 
 #endif // ENGINE_H

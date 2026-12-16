@@ -180,6 +180,9 @@ void HaliConfig::load_settings() {
     std::string lazy_mode_str;
     model.get_str("lazy_mode", lazy_mode_str);
     lazy_mode_ = to_lazy_mode(lazy_mode_str);
+    model.get_int("moe_cache_mib", moe_cache_mib_);
+    model.get_float("moe_cache_cpu_share", moe_cache_cpu_share_);
+    model.get_int("n_cpu_moe", n_cpu_moe_);
     std::string rope_str;
     model.get_str("rope_scaling", rope_str);
     rope_scaling_type_ = to_rope_type(rope_str);
@@ -788,6 +791,9 @@ std::string HaliConfig::introspect() const {
   model.set_bool("offload_kqv", offload_kqv_);
   model.set_str("load_mode", load_mode_to_string(load_mode_));
   model.set_str("lazy_mode", lazy_mode_to_string(lazy_mode_));
+  model.set_int("moe_cache_mib", moe_cache_mib_);
+  model.set_float("moe_cache_cpu_share", moe_cache_cpu_share_);
+  model.set_int("n_cpu_moe", n_cpu_moe_);
   model.set_str("rope_scaling", rope_type_to_string(rope_scaling_type_));
   model.set_float("rope_freq_scale", rope_freq_scale_);
   model.set_bool("thinking", thinking_);

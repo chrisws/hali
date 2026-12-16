@@ -34,14 +34,24 @@
 #include "tools/slash_commands.h"
 #include "tools/model_scan.h"
 #include "util/crash_handler.h"
+#include "core/gpu_info.h"
+#include "core/model_tune.h"
 
+//
+// Parsed CLI state (mode flags + values not owned by HaliConfig).
+//
+struct CliArgs {
+  bool do_mcp_test = false;
+  bool do_scan_folder = false;
+  bool do_tune_moe = false;
+  std::string scan_folder_path;
+  std::string cli_log_level;
+};
 //
 // Parse command-line arguments into config and local state.
 //
-static void parse_args(int argc, char **argv, HaliConfig &cfg,
-                       mcp::Client &mcp_client, bool &do_mcp_test,
-                       std::string &cli_log_level,
-                       bool &do_scan_folder, std::string &scan_folder_path) {
+static CliArgs parse_args(int argc, char **argv, HaliConfig &cfg, mcp::Client &mcp_client) {
+  CliArgs out;
   auto resolve_path = [](const std::string &arg) -> std::string {
     if (arg.substr(0, 2) == "~/") {
       const char *home = getenv("HOME");
@@ -53,12 +63,6 @@ static void parse_args(int argc, char **argv, HaliConfig &cfg,
     }
     return arg;
   };
-
-  do_mcp_test = false;
-  do_scan_folder = false;
-  scan_folder_path.clear();
-  cli_log_level.clear();
-
   for (int i = 1; i < argc; ++i) {
     auto take_next = [&](const char *flag) -> std::string {
       if (i + 1 >= argc) {
@@ -79,16 +83,18 @@ static void parse_args(int argc, char **argv, HaliConfig &cfg,
     } else if (a == "--mcp") {
       mcp_client.enable();
     } else if (a == "--mcp-test") {
-      do_mcp_test = true;
+      out.do_mcp_test = true;
     } else if (a == "--scan-folder") {
-      do_scan_folder = true;
-      scan_folder_path = resolve_path(take_next(a.c_str()));
+      out.do_scan_folder = true;
+      out.scan_folder_path = resolve_path(take_next(a.c_str()));
+    } else if (a == "--tune-moe") {
+      out.do_tune_moe = true;
     } else if (a == "-s" || a == "--skill") {
       cfg.knowledge_files_.emplace_back(take_next(a.c_str()));
     } else if (a == "-c" || a == "--config") {
       cfg.set_config(take_next(a.c_str()));
     } else if (a == "-l" || a == "--log") {
-      cli_log_level = take_next(a.c_str());
+      out.cli_log_level = take_next(a.c_str());
     } else if (a == "-t" || a == "--think") {
       cfg.thinking_ = false;
     } else if (a == "-n" || a == "--prompt-permission") {
@@ -109,9 +115,10 @@ static void parse_args(int argc, char **argv, HaliConfig &cfg,
       std::exit(1);
     }
   }
+  return out;
 }
 
-//
+
 // ggml abort handler
 //
 extern "C" void abort_callback(const char *error_message) {
@@ -132,23 +139,31 @@ int main(int argc, char **argv) {
   engine_set_abort_callback(abort_callback);
 
   // ── Parse arguments (command-line overrides saved settings) ──────
-  bool do_mcp_test = false;
-  bool do_scan_folder = false;
-  std::string scan_folder_path;
-  std::string cli_log_level;
   mcp::Client mcp_client;
-  parse_args(argc, argv, cfg, mcp_client, do_mcp_test, cli_log_level,
-             do_scan_folder, scan_folder_path);
+  auto args = parse_args(argc, argv, cfg, mcp_client);
 
-  // ── Load persisted settings first (provides defaults) ─────────────
+  // ── Load persisted settings (provides defaults) ───────────────────
+  // Save CLI overrides so load_settings() doesn't clobber them.
+  std::string cli_model = cfg.model_path_;
   cfg.load_settings();
+  if (!cli_model.empty()) {
+    cfg.model_path_ = cli_model;
+  }
+
+  // ── Tune all params for optimal model+GPU fit ─────────────────────
+  if (args.do_tune_moe && !cfg.model_path_.empty()) {
+    model_tune::tune(cfg);
+    if (!model_tune::preflight(cfg)) {
+      std::exit(1);
+    }
+  }
 
   // ── Load user-approved RUN commands ──────────────────────────────
   cfg.user_run_allowed_.load(RunAllowed::default_path(cfg.sandbox_));
 
   // ── Init logging: CLI -l overrides config defaults ───────────────
-  if (!cli_log_level.empty()) {
-    log_open(cli_log_level);
+  if (!args.cli_log_level.empty()) {
+    log_open(args.cli_log_level);
   } else {
     log_open(cfg.log_level_str_, cfg.log_file_, cfg.log_filter_, cfg.log_erase_);
   }
@@ -159,13 +174,13 @@ int main(int argc, char **argv) {
   curl_init();
 
   // ── MCP diagnostic test (early exit) ──────────────────────────────
-  if (do_mcp_test) {
+  if (args.do_mcp_test) {
     return run_mcp_test(cfg, mcp_client);
   }
 
   // ── Folder scan (early exit) ─────────────────────────────────────
-  if (do_scan_folder) {
-    return model_scan::run_scan_folder(scan_folder_path, cfg.sandbox_);
+  if (args.do_scan_folder) {
+    return model_scan::run_scan_folder(args.scan_folder_path, cfg.sandbox_);
   }
 
   if (mcp_client.enabled()) {
