@@ -788,6 +788,11 @@ AuditResult audit_codebase(const std::string &root) {
     }
   }
 
+  files.erase(std::remove_if(files.begin(), files.end(),
+    [](const std::string &f) {
+      return f.size() > 4 && f.substr(f.size() - 4) == ".kts";
+    }),
+    files.end());
   std::ranges::sort(files);
   result.total_files = static_cast<int>(files.size());
 
@@ -797,11 +802,16 @@ AuditResult audit_codebase(const std::string &root) {
     metrics_to_issues(m, result.issues);
   }
 
-  // Check for missing unit tests (Kotlin only for now)
-  if (lang == ProjectLanguage::KOTLIN) {
+  // Check for missing unit tests (Kotlin and Android for now)
+  if (lang == ProjectLanguage::KOTLIN || lang == ProjectLanguage::ANDROID) {
     for (const auto &f : files) {
       // Skip build script files (.kts) — they don't need tests
       if (f.size() > 4 && f.substr(f.size() - 4) == ".kts") {
+        continue;
+      }
+      // Skip files already in test directories — they don't need their own tests
+      if (f.find("src/test/") != std::string::npos ||
+          f.find("src/androidTest/") != std::string::npos) {
         continue;
       }
       if (!kotlin_test_exists(f)) {

@@ -106,7 +106,11 @@ static int pick_ctx(std::uint64_t vram_bytes, size_t resident,
   for (int i = n - 1; i >= 0; i--) {
     const int ctx = kCtxCandidates[i];
     const size_t kv = kv_estimate(layer_count, ctx, preset);
-    if (kv <= headroom(vram_bytes, resident, reserve, kv)) {
+    // The cache competes with KV for the same device room, so it has to be
+    // counted here. Dropping the parameter let the tuner choose a context the
+    // cache cannot coexist with, which then shrank the cache again on the
+    // second pass and settled at a larger n_ctx than the memory allows.
+    if (kv <= headroom(vram_bytes, resident + cache_bytes, reserve, kv)) {
       return ctx;
     }
   }

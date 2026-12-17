@@ -224,7 +224,7 @@ std::string hex_dump(const std::string &path, const std::string &offset_str) {
     // ASCII
     for (long j = 0; j < 16 && (i + j) < actual; j++) {
       unsigned char c = (unsigned char)buf[i + j];
-      oss << (std::isprint(c) ? c : '.');
+      oss << (char)(std::isprint(c) ? c : '.');
     }
     oss << "\n";
   }

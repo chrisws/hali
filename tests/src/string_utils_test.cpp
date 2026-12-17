@@ -343,8 +343,8 @@ static void test_validate_path_arg() {
   assert(utils::validate_path_arg("line1\nline2\nline3") == "ERROR: path contains line breaks");
 
   // Control characters
-  assert(utils::validate_path_arg("foo\x01bar") == "ERROR: path contains control characters");
-  assert(utils::validate_path_arg("foo\x00bar") == "ERROR: path contains control characters");
+  assert(utils::validate_path_arg("foo\x01" "bar") == "ERROR: path contains control characters");
+  assert(utils::validate_path_arg(std::string("foo\0bar", 6)) == "ERROR: path contains control characters");
   assert(utils::validate_path_arg("foo\tbar") == "ERROR: path contains control characters");
 
   // Empty string is valid (no chars to check)

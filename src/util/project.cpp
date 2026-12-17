@@ -101,6 +101,19 @@ ProjectLanguage detect_project_language(const std::string &sandbox) {
     }
     return ProjectLanguage::JAVA;
   }
+  // Check immediate subdirectories for Gradle (monorepo support)
+  if (fs::is_directory(sandbox)) {
+    for (const auto &entry : fs::directory_iterator(sandbox)) {
+      if (entry.is_directory() &&
+          (fs::exists(entry.path().string() + "/build.gradle") ||
+           fs::exists(entry.path().string() + "/gradlew"))) {
+        if (has_kotlin_sources(sandbox)) {
+          return ProjectLanguage::KOTLIN;
+        }
+        return ProjectLanguage::JAVA;
+      }
+    }
+  }
   // Check root and immediate subdirectories (matches find_pom behaviour)
   if (fs::exists(sandbox + "/pom.xml")) {
     return ProjectLanguage::JAVA;

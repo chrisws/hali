@@ -134,10 +134,16 @@ add_executable(hali_tests
   src/file_ext_test.cpp
   src/model_scan_test.cpp
   src/model_tune_test.cpp
+  src/cpu_info_test.cpp
   src/patch_test.cpp
   src/main.cpp
 )
 
+# Assertions compile out whenever NDEBUG is defined, and CMake's default Release
+# flags do define it (-O3 -DNDEBUG). This target exists only to assert, so bring
+# them back regardless of the configured build type. target_compile_options are
+# appended after the per-config flags, so -UNDEBUG wins on ordering.
+target_compile_options(hali_tests PRIVATE -UNDEBUG)
 pkg_check_modules(NC QUIET IMPORTED_TARGET notcurses)
 if(NC_FOUND)
   set(NC_TARGET PkgConfig::NC)

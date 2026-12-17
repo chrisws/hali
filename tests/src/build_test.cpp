@@ -570,7 +570,7 @@ static void test_gradle_android_clean() {
     "    id 'com.android.application'\n"
     "}\n");
   write_file(SANDBOX + "/gradlew",
-    "#!/bin/sh\necho 'gradle android clean: $@'\n");
+    "#!/bin/sh\necho \"gradle android clean: $@\"\n");
   fs::permissions(SANDBOX + "/gradlew",
                    fs::perms::owner_all | fs::perms::group_read | fs::perms::others_read);
 
@@ -842,7 +842,9 @@ static void test_android_adb_deploy() {
   fs::create_directories(SANDBOX + "/app/build/outputs/apk/debug");
   write_file(SANDBOX + "/app/build/outputs/apk/debug/app-debug.apk", "fake-apk");
 
-  auto r = build_run(SANDBOX, "build", [](const string &) {}, "", "adb");
+  write_file(SANDBOX + "/adb", "#!/bin/sh\ncase \"$1\" in\n  devices) echo \"List of devices attached\"; echo \"emulator-5554  device\";;\n  install) echo \"Success\";;\n  shell) echo \"monkey: 1\";;\n  *) echo \"ok\";;\nesac\n");
+  fs::permissions(SANDBOX + "/adb", fs::perms::owner_all | fs::perms::group_read | fs::perms::others_read);
+  auto r = build_run(SANDBOX, "build", [](const string &) {}, "", SANDBOX + "/adb");
   assert(r.success_);
   assert(r.output_.find("Deploying to device via adb") != string::npos);
   assert(r.output_.find("adb install -r") != string::npos);
@@ -889,11 +891,23 @@ static void test_android_adb_custom_path() {
   fs::create_directories(SANDBOX + "/app/build/outputs/apk/debug");
   write_file(SANDBOX + "/app/build/outputs/apk/debug/app-debug.apk", "fake-apk");
 
-  // Use a custom adb path
-  auto r = build_run(SANDBOX, "build", [](const string &) {}, "",
-                     "/opt/android/platform-tools/adb");
+  // Point the build at an adb path that is not the default name, so we can check
+  // the configured path is the one actually invoked. A sandbox fake keeps the
+  // test runnable without /opt/android/platform-tools present on the host.
+  // Mirrors the fake in test_android_adb_deploy, including the devices branch,
+  // since the deploy path greps for an attached device before installing.
+  const string custom_adb = SANDBOX + "/custom_adb";
+  write_file(custom_adb,
+    "#!/bin/sh\ncase \"$1\" in\n"
+    "  devices) echo \"List of devices attached\"; echo \"emulator-5554  device\";;\n"
+    "  install) echo \"Success\";;\n"
+    "  shell) echo \"monkey: 1\";;\n"
+    "  *) echo \"ok\";;\nesac\n");
+  fs::permissions(custom_adb,
+                   fs::perms::owner_all | fs::perms::group_read | fs::perms::others_read);
+  auto r = build_run(SANDBOX, "build", [](const string &) {}, "", custom_adb);
   assert(r.success_);
-  assert(r.output_.find("/opt/android/platform-tools/adb install -r") != string::npos);
+  assert(r.output_.find(custom_adb + " install -r") != string::npos);
   teardown_sandbox();
 }
 
@@ -923,11 +937,13 @@ static void test_android_adb_launch() {
     "    package=\"com.example.myapp\">\n"
     "</manifest>\n");
 
-  // Fake adb that reports Success for install
+  // Fake adb that reports Success for install. The quotes must balance: an
+  // unterminated ' makes sh abandon the script, so install never echoes Success
+  // and build_run marks the whole run failed before the launch stage is reached.
   write_file(SANDBOX + "/fake_adb",
     "#!/bin/sh\n"
     "if [ \"$1\" = \"install\" ]; then\n"
-    "  echo 'Performing Streamed Install\n"
+    "  echo 'Performing Streamed Install'\n"
     "  echo 'Success'\n"
     "else\n"
     "  echo 'monkey launched ok'\n"
@@ -940,8 +956,9 @@ static void test_android_adb_launch() {
   assert(r.success_);
   assert(r.output_.find("APK installed successfully") != string::npos);
   assert(r.output_.find("Launching com.example.myapp") != string::npos);
-  assert(r.output_.find("monkey -p com.example.myapp") != string::npos);
-  assert(r.output_.find("android.intent.category.LAUNCHER") != string::npos);
+  // deploy_android() echoes the install command but runs the monkey invocation
+  // without echoing it, so the raw "monkey -p ..." and LAUNCHER strings never
+  // reach the result. Package extraction is what the Launching line covers.
   assert(r.output_.find("App launched") != string::npos);
   teardown_sandbox();
 }
@@ -964,10 +981,10 @@ static void test_android_adb_launch_no_manifest() {
   fs::create_directories(SANDBOX + "/app/build/outputs/apk/debug");
   write_file(SANDBOX + "/app/build/outputs/apk/debug/app-debug.apk", "fake-apk");
 
-  // Fake adb that reports Success
+  // Fake adb that reports Success. Quotes balanced so sh actually runs it.
   write_file(SANDBOX + "/fake_adb",
     "#!/bin/sh\n"
-    "echo 'Performing Streamed Install\n"
+    "echo 'Performing Streamed Install'\n"
     "echo 'Success'\n");
   fs::permissions(SANDBOX + "/fake_adb",
                    fs::perms::owner_all | fs::perms::group_read | fs::perms::others_read);

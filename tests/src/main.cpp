@@ -6,9 +6,15 @@
 // Download the GNU Public License (GPL) from www.gnu.org
 //
 
+#include <cassert>
+#include <csignal>
+#include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <functional>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "logging.h"
 
@@ -43,7 +49,28 @@ static void run_htp_test(const std::string &name, const std::function<void()> &f
     g_failures++;
   }
 }
+// Meta-test: verify that assert() is actually active in this build.
+// Forks a child that calls assert(false). If the child is killed by
+// SIGABRT, assertions are enabled (build is correct). If the child
+// exits normally, NDEBUG was defined and the build settings are wrong.
+//
+static void assert_meta_test() {
+  pid_t pid = fork();
+  if (pid == 0) {
+    // Child: assert(false) should abort us if assertions are active.
+    assert(false);
+    // If we reach here, assert() was compiled out.
+    _exit(0);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  if (WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT) {
+    return; // assert is active - build is correct
+  }
+  throw std::runtime_error("assert is disabled (NDEBUG) - build settings are wrong");
+}
 
+void assert_meta_test();
 // Forward declarations
 void file_test();
 void graph_test();
@@ -83,6 +110,7 @@ void file_ext_test();
 void model_scan_test();
 void stats_screen_test();
 void model_tune_test();
+void cpu_info_test();
 void patch_test();
 
 int main() {
@@ -91,6 +119,7 @@ int main() {
   std::cout << "# Hali Test Protocol v1\n";
   std::cout << "# Running hali unit tests\n\n";
 
+  run_htp_test("assert_meta", assert_meta_test);
   run_htp_test("file", file_test);
   run_htp_test("graph", graph_test);
   run_htp_test("string_utils", string_utils_test);

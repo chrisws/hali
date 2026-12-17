@@ -151,7 +151,7 @@ std::string sanitize_tool_name(const std::string &op) {
   if (result.rfind("<function=", 0) == 0) {
     result = result.substr(10);
   }
-  if (!result.empty() && result.back() == '>') {
+  if (!result.empty() && result.back() == '>' && result.find('<') == std::string::npos) {
     result.pop_back();
   }
   return result;
@@ -878,6 +878,29 @@ std::string tool_replace(const std::string &sandbox, const std::string &file, co
 }
 
 //
+// Locale-independent character display width (simplified East Asian Width)
+//
+static int char_display_width(uint32_t cp) {
+  if (cp < 32 || cp == 127) { return 0; }
+  // Wide characters (display width 2)
+  if ((cp >= 0x1100 && cp <= 0x115F) ||   // Hangul Jamo
+      (cp >= 0x2E80 && cp <= 0x303E) ||   // CJK Radicals, Kangxi, CJK Symbols
+      (cp >= 0x3041 && cp <= 0x33FF) ||   // Hiragana, Katakana, CJK Compat
+      (cp >= 0x3400 && cp <= 0x4DBF) ||   // CJK Extension A
+      (cp >= 0x4E00 && cp <= 0x9FFF) ||   // CJK Unified Ideographs
+      (cp >= 0xA000 && cp <= 0xA4CF) ||   // Yi Syllables
+      (cp >= 0xAC00 && cp <= 0xD7A3) ||   // Hangul Syllables
+      (cp >= 0xF900 && cp <= 0xFAFF) ||   // CJK Compatibility Ideographs
+      (cp >= 0xFE10 && cp <= 0xFE19) ||   // Vertical Forms
+      (cp >= 0xFE30 && cp <= 0xFE6F) ||   // CJK Compatibility Forms
+      (cp >= 0xFF00 && cp <= 0xFF60) ||   // Fullwidth Forms
+      (cp >= 0xFFE0 && cp <= 0xFFE6) ||   // Fullwidth Signs
+      (cp >= 0x20000 && cp <= 0x3FFFD)) { // CJK Extension B+
+    return 2;
+  }
+  return 1;
+}
+//
 // Count display width (UTF-8 code points) of a string
 //
 static int display_width(const std::string &s) {
@@ -907,8 +930,7 @@ static int display_width(const std::string &s) {
          | (static_cast<unsigned char>(s[i + 3]) & 0x3F);
       i += 4;
     }
-    int cw = wcwidth(wc);
-    w += (cw > 0) ? cw : 0;
+    w += char_display_width((uint32_t)wc);
   }
   return w;
 }
@@ -1052,10 +1074,10 @@ ThinkParser::EndResult ThinkParser::check_end(const std::string &buffer) {
     "</think|>",
     "</think|\n\n",
     "</thought>",
-    "</|think|>",
-    "</|think>",
+    "</|think|\n\n",
     "</|think|\n",
-    "</|think|\n\n"
+    "</|think|>",
+    "</|think>"
   };
 
   for (const auto &tag : tags) {

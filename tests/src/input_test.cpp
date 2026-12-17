@@ -483,7 +483,7 @@ static void test_completion_multiple_matches() {
   in.input_buf_ = "/s";
   in.update_completion();
   assert(in.completion_active_);
-  assert(in.completion_matches_.size() == 6);
+  assert(in.completion_matches_.size() == 7);
   assert(in.completion_matches_[0] == "/save");
   assert(in.completion_suffix_ == "ave");
 
@@ -646,12 +646,11 @@ static void test_completion_narrowing() {
   in.update_completion();
   assert(in.completion_active_);
   assert(in.completion_suffix_ == "ion");
-
-  // /s → /save, /security-audit, /session, /set, /settings, /skill → multiple → first: /save → suffix "ave"
+  // /s → /save, /security-audit, /session, /set, /settings, /skill, /stats → multiple → first: /save → suffix "ave"
   in.input_buf_ = "/s";
   in.update_completion();
   assert(in.completion_active_);
-  assert(in.completion_matches_.size() == 6);
+  assert(in.completion_matches_.size() == 7);
   assert(in.completion_suffix_ == "ave");
 
   // /sa → /save only → suffix "ve"
@@ -699,11 +698,11 @@ static void test_completion_case_insensitive() {
 static void test_completion_cycling() {
   Input in;
 
-  // /s → 6 matches: /save, /security-audit, /session, /set, /settings, /skill
+  // /s → 7 matches: /save, /security-audit, /session, /set, /settings, /skill, /stats
   in.input_buf_ = "/s";
   in.update_completion();
   assert(in.completion_active_);
-  assert(in.completion_matches_.size() == 6);
+  assert(in.completion_matches_.size() == 7);
   assert(in.completion_index_ == 0);
   assert(in.completion_suffix_ == "ave");
 
@@ -736,6 +735,12 @@ static void test_completion_cycling() {
   in.completion_suffix_ = in.completion_matches_[in.completion_index_].substr(in.input_buf_.size());
   assert(in.completion_index_ == 5);
   assert(in.completion_suffix_ == "kill");
+
+  // TAB: cycle to index 6
+  in.completion_index_ = (in.completion_index_ + 1) % static_cast<int>(in.completion_matches_.size());
+  in.completion_suffix_ = in.completion_matches_[in.completion_index_].substr(in.input_buf_.size());
+  assert(in.completion_index_ == 6);
+  assert(in.completion_suffix_ == "tats");
 
   // TAB: wrap around to index 0
   in.completion_index_ = (in.completion_index_ + 1) % static_cast<int>(in.completion_matches_.size());

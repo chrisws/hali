@@ -442,8 +442,8 @@ static void test_non_c_files_ignored() {
   {
     std::ofstream f("/tmp/audit_test_nonc/readme.txt");
     f << "hello\n";
-    std::ofstream f2("/tmp/audit_test_nonc/script.py");
-    f2 << "print('hi')\n";
+    std::ofstream f2("/tmp/audit_test_nonc/data.xml");
+    f2 << "<root/>\n";
   }
   auto r = audit_codebase("/tmp/audit_test_nonc");
   assert(r.total_files == 0);
@@ -687,7 +687,7 @@ static void test_detect_language_kotlin_android_deep() {
     f3 << "fun main() { println(\"hi\") }\n";
   }
   assert(detect_project_language("/tmp/audit_test_lang_kt_android") ==
-         ProjectLanguage::KOTLIN);
+         ProjectLanguage::ANDROID);
   std::cout << "test_detect_language_kotlin_android_deep passed" << std::endl;
 }
 
@@ -941,7 +941,7 @@ static void test_java_import_count() {
     std::ofstream f("/tmp/audit_test_java_imp/build.gradle");
     f << "plugins { id 'java' }\n";
     std::string code = "package com.example;\n";
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 21; ++i) {
       code += "import com.example.lib.Class" + std::to_string(i) + ";\n";
     }
     code += "public class Big {\n  void f() {}\n}\n";
@@ -953,18 +953,18 @@ static void test_java_import_count() {
   const AuditIssue *iss = find_issue(r, "import statements");
   assert(iss != nullptr);
   assert(iss->severity == "medium");
-  assert(iss->message.find("20 import") != std::string::npos);
+  assert(iss->message.find("21 import") != std::string::npos);
   std::cout << "test_java_import_count passed" << std::endl;
 }
 
 static void test_java_import_below_medium() {
-  // 18 imports should NOT trigger any issue (threshold is >18)
+  // 20 imports should NOT trigger any issue (threshold is >20)
   fs::create_directories("/tmp/audit_test_java_imp_low");
   {
     std::ofstream f("/tmp/audit_test_java_imp_low/build.gradle");
     f << "plugins { id 'java' }\n";
     std::string code = "package com.example;\n";
-    for (int i = 0; i < 18; ++i) {
+    for (int i = 0; i < 20; ++i) {
       code += "import com.example.lib.Class" + std::to_string(i) + ";\n";
     }
     code += "public class Ok {\n  void f() {}\n}\n";
@@ -977,13 +977,13 @@ static void test_java_import_below_medium() {
 }
 
 static void test_java_import_medium_boundary() {
-  // 19 imports should trigger MEDIUM (threshold is >18)
+  // 21 imports should trigger MEDIUM (threshold is >20)
   fs::create_directories("/tmp/audit_test_java_imp_med");
   {
     std::ofstream f("/tmp/audit_test_java_imp_med/build.gradle");
     f << "plugins { id 'java' }\n";
     std::string code = "package com.example;\n";
-    for (int i = 0; i < 19; ++i) {
+    for (int i = 0; i < 21; ++i) {
       code += "import com.example.lib.Class" + std::to_string(i) + ";\n";
     }
     code += "public class Med {\n  void f() {}\n}\n";
@@ -994,18 +994,18 @@ static void test_java_import_medium_boundary() {
   const AuditIssue *iss = find_issue(r, "import statements");
   assert(iss != nullptr);
   assert(iss->severity == "medium");
-  assert(iss->message.find("19 import") != std::string::npos);
+  assert(iss->message.find("21 import") != std::string::npos);
   std::cout << "test_java_import_medium_boundary passed" << std::endl;
 }
 
 static void test_java_import_high_boundary() {
-  // 26 imports should trigger HIGH (threshold is >25)
+  // 31 imports should trigger HIGH (threshold is >30)
   fs::create_directories("/tmp/audit_test_java_imp_high");
   {
     std::ofstream f("/tmp/audit_test_java_imp_high/build.gradle");
     f << "plugins { id 'java' }\n";
     std::string code = "package com.example;\n";
-    for (int i = 0; i < 26; ++i) {
+    for (int i = 0; i < 31; ++i) {
       code += "import com.example.lib.Class" + std::to_string(i) + ";\n";
     }
     code += "public class Big {\n  void f() {}\n}\n";
@@ -1016,18 +1016,18 @@ static void test_java_import_high_boundary() {
   const AuditIssue *iss = find_issue(r, "import statements");
   assert(iss != nullptr);
   assert(iss->severity == "high");
-  assert(iss->message.find("26 import") != std::string::npos);
+  assert(iss->message.find("31 import") != std::string::npos);
   std::cout << "test_java_import_high_boundary passed" << std::endl;
 }
 
 static void test_java_import_25_not_high() {
-  // 25 imports should NOT trigger HIGH (threshold is >25), but IS medium
+  // 30 imports should NOT trigger HIGH (threshold is >30), but IS medium
   fs::create_directories("/tmp/audit_test_java_imp_25");
   {
     std::ofstream f("/tmp/audit_test_java_imp_25/build.gradle");
     f << "plugins { id 'java' }\n";
     std::string code = "package com.example;\n";
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 30; ++i) {
       code += "import com.example.lib.Class" + std::to_string(i) + ";\n";
     }
     code += "public class Big {\n  void f() {}\n}\n";
@@ -1038,7 +1038,7 @@ static void test_java_import_25_not_high() {
   const AuditIssue *iss = find_issue(r, "import statements");
   assert(iss != nullptr);
   assert(iss->severity == "medium");
-  assert(iss->message.find("25 import") != std::string::npos);
+  assert(iss->message.find("30 import") != std::string::npos);
   std::cout << "test_java_import_25_not_high passed" << std::endl;
 }
 

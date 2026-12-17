@@ -64,19 +64,19 @@ void sha1_test() {
   check_known("",
     "da39a3ee5e6b4b0d3255bfef95601890afd80709", "empty");
   check_known("a",
-    "86f7e437faa5a7cef18d09309b7ec785a77dc83d", "single char");
+    "86f7e437faa5a7fce15d1ddcb9eaeaea377667b8", "single char");
   check_known("abc",
     "a9993e364706816aba3e25717850c26c9cd0d89d", "abc");
   check_known("abcdefghijklmnopqrstuvwxyz",
-    "f3c908857a7df249919eedc51f86986486631291", "26 chars");
+    "32d10c7b8cf96570ca04ce37f2a19d84240d3a89", "26 chars");
   check_known("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
-    "248d6a61d20638b8e5f0c97678defd1a028ddc36", "80 chars");
+    "84983e441c3bd26ebaae4aa1f95129e5e54670f1", "80 chars");
   check_known(
     "abcdefghijklmnopqrstuvwxyz0123456789"
     "abcdefghijklmnopqrstuvwxyz0123456789"
     "abcdefghijklmnopqrstuvwxyz0123456789"
     "abcdefghijklmnopqrstuvwxyz0123456789",
-    "d34d69aa82c2b9afea99aa5e2ed626a14e838211", "100 chars");
+    "e317022d055e6ff37c74cc40787e0aa622e9e6a0", "100 chars");
 
   // Padding boundary edge cases — these are the lengths where the
   // off-by-one in the 8-byte bit-length placement is most visible.

@@ -13,7 +13,6 @@ You are helping to improve yourself with guidance from the user
 - if a tool seems buggy be sure the investigate and fix the issue
 - always build and run the unit tests after making code changes
 - always look for opportunities to add more uni tests
-- before large refactoring or module re-writes, always make a backup first in .hali/backups
 - write static helper at the top of a module, and class methods at the bottom
 - avoid writing overly long functions, break functionality into separate smaller helper modules
 - the maximum allowed line length is 120 characters

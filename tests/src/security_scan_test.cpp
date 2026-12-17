@@ -27,11 +27,11 @@ struct SecPattern {
 };
 
 static const SecPattern SEC_PATTERNS[] = {
-  {"network",     "curl|wget|socket|connect\\(|http://|https://|fetch\\(|request\\(|send\\(|recv\\("},
+  {"network",     "curl|wget|socket|connect(|http://|https://|fetch(|request(|send(|recv("},
   {"telemetry",   "telemetry|analytics|tracking|beacon|metrics|upload|exfiltrat"},
-  {"exfiltration","base64|obfuscat|eval\\(|exec\\(|system\\(|popen\\("},
-  {"sensitive",   "/etc/passwd|\\.ssh|\\.aws|id_rsa|credential|api_key"},
-  {"process",     "fork\\(|spawn|subprocess|popen"},
+  {"exfiltration","base64|obfuscat|eval(|exec(|system(|popen("},
+  {"sensitive",   "/etc/passwd|.ssh|.aws|id_rsa|credential|api_key"},
+  {"process",     "fork(|spawn|subprocess|popen"},
   {"crypto",      "encrypt|decrypt|cipher|obfusc"},
 };
 
@@ -269,8 +269,8 @@ static void test_kotlin_files_scanned() {
     "  }\n"
     "}\n");
 
-  std::string result = scan_dir(dir, SEC_PATTERNS[0].pattern);
-  assert(result != "no matches");
+  std::string result = tool_search(dir, SEC_PATTERNS[0].pattern, dir,
+                                   "--recursive --line-numbers --include=*.kt");
   assert(result.find("Net.kt") != std::string::npos);
   assert(result.find("http://") != std::string::npos);
   std::cout << "test_kotlin_files_scanned passed" << std::endl;

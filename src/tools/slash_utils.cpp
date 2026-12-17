@@ -560,11 +560,11 @@ struct SecPattern {
 };
 
 static const SecPattern SEC_PATTERNS[] = {
-  {"network",     "curl|wget|socket|connect\\(|http://|https://|fetch\\(|request\\(|send\\(|recv\\("},
+  {"network",     "curl|wget|socket|connect(|http://|https://|fetch(|request(|send(|recv("},
   {"telemetry",   "telemetry|analytics|tracking|beacon|metrics|upload|exfiltrat"},
-  {"exfiltration","base64|obfuscat|eval\\(|exec\\(|system\\(|popen\\("},
-  {"sensitive",   "/etc/passwd|\\.ssh|\\.aws|id_rsa|credential|api_key"},
-  {"process",     "fork\\(|spawn|subprocess|popen"},
+  {"exfiltration","base64|obfuscat|eval(|exec(|system(|popen("},
+  {"sensitive",   "/etc/passwd|.ssh|.aws|id_rsa|credential|api_key"},
+  {"process",     "fork(|spawn|subprocess|popen"},
   {"crypto",      "encrypt|decrypt|cipher|obfusc"},
 };
 

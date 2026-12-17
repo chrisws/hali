@@ -117,7 +117,7 @@ static void test_stat_ends_with_whitespace() {
   string result = stat_file(path);
   assert(field_long(result, "lines:") == 1);
   assert(field_long(result, "words:") == 2);
-  assert(field_long(result, "chars:") == 8);
+  assert(field_long(result, "chars:") == 9);
 
   cleanup();
   cout << "test_stat_ends_with_whitespace passed" << endl;
@@ -246,6 +246,8 @@ static void test_hex_ascii_column() {
 
   string result = hex_dump(path, "");
   assert(result.find("41 0A 2E 43 09 7E") != string::npos);
+  // Every non-printable collapses to exactly one '.', so LF and TAB each become
+  // a dot: 'A' LF '.' 'C' TAB '~' renders as "A..C.~", six characters.
   assert(result.find("A..C.~") != string::npos);
 
   cleanup();

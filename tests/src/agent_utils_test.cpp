@@ -4,6 +4,8 @@
 #include <vector>
 #include <fstream>
 #include <filesystem>
+#include <algorithm>
+#include <sstream>
 #include "agent_utils.h"
 #include "string_utils.h"
 #include "shell_util.h"

@@ -7,7 +7,7 @@
 //
 // Expectations below are derived by hand from the documented constants:
 //   KV = layer_count * n_ctx * 2 * 1024 * bytes_per_elem(preset)
-//   Compact preset -> 0.56 bytes per element, so 0.00109326 MiB per layer-token
+//   Compact preset -> 0.56 bytes per element, i.e. 1146.88 bytes per layer-token
 //   reserve = 512 MiB, cache target = 30% of expert bytes, 64 MiB blocks
 #include <iostream>
 #include <cassert>
@@ -19,20 +19,46 @@
 using namespace std;
 static const size_t MiB = 1024 * 1024;
 //
-// Builds a MoE tensor list. Expert names match the shared regex, which is the
-// point of the test: the old substring check counted names the engine never
-// places in host memory.
+// Builds a MoE tensor list. Sizes are exact byte totals: the per-tensor figure
+// is floored and the rounding remainder is handed to the last layer, so
+// expert_bytes and non_expert_bytes come out exactly as the caller asked.
+//
+// Expert names match the shared regex, which is the point of the test: the old
+// substring check counted names the engine never places in host memory.
 //
 static vector<GgufTensorInfo> moe_tensors(int layer_count, size_t nonexpert_mib,
                                           size_t expert_mib) {
   vector<GgufTensorInfo> t;
-  const size_t per_layer = nonexpert_mib / layer_count;
-  const size_t per_expert = expert_mib / (layer_count * 2);
+  const size_t nonexpert_bytes = nonexpert_mib * MiB;
+  const size_t expert_bytes = expert_mib * MiB;
+  const size_t nonexpert_each =
+      nonexpert_bytes / static_cast<size_t>(layer_count);
+  const size_t expert_each =
+      expert_bytes / static_cast<size_t>(layer_count * 2);
+  const size_t nonexpert_tail = nonexpert_bytes - nonexpert_each * layer_count;
+  const size_t expert_tail = expert_bytes - expert_each * layer_count * 2;
+  const int last = layer_count - 1;
   for (int i = 0; i < layer_count; i++) {
     const string blk = "blk." + to_string(i) + ".";
-    t.push_back({blk + "attn_q.weight", per_layer});
-    t.push_back({blk + "ffn_gate_exps", per_expert});
-    t.push_back({blk + "ffn_down_exps", per_expert});
+    t.push_back({blk + "attn_q.weight",
+                 nonexpert_each + (i == last ? nonexpert_tail : 0)});
+    t.push_back({blk + "ffn_gate_exps",
+                 expert_each + (i == last ? expert_tail : 0)});
+    t.push_back({blk + "ffn_down_exps", expert_each});
+  }
+  return t;
+}
+//
+// Dense tensor list: no expert tensors at all, so no cache is ever sized.
+//
+static vector<GgufTensorInfo> dense_tensors(int layer_count, size_t total_mib) {
+  vector<GgufTensorInfo> t;
+  const size_t total = total_mib * MiB;
+  const size_t each = total / static_cast<size_t>(layer_count);
+  const size_t tail = total - each * static_cast<size_t>(layer_count);
+  for (int i = 0; i < layer_count; i++) {
+    t.push_back({"blk." + to_string(i) + ".attn_q.weight",
+                 each + (i == layer_count - 1 ? tail : 0)});
   }
   return t;
 }
@@ -64,6 +90,8 @@ static void test_compute_no_experts() {
 // 48 layers, 2 GiB non-expert, 12 GiB experts, 8 GiB VRAM.
 //   room0 = 8192 - 2048 - 512 - KV(48,16384)=860 -> 4772 MiB
 //   target 30% of 12288 = 3686 MiB, floored to a 64 MiB block -> 3648 MiB
+// The cache must also be charged against the context search: 3648 MiB of cache
+// leaves room for 16384 tokens only, not the 32768 it would pick without it.
 // Regression: the old code scaled the whole model by n_gpu_layers/99, which
 // zeroed the remainder and collapsed n_ctx to 8192 on this path.
 //
@@ -173,31 +201,46 @@ static void test_cpu_share_ladder() {
 //
 // KV estimate must scale with context and preset, not sit at a flat 2 GiB.
 //
+// The comparison needs n_ctx pinned. A heavier preset costs more per token, so
+// with room to spare it simply picks a smaller context and the two estimates
+// stop being comparable. Dense weights with tight VRAM force every preset down
+// to the smallest candidate, which holds n_ctx at 8192 for both.
+//
 static void test_kv_estimate_scales() {
-  auto tensors = moe_tensors(48, 2048, 12288);
-  uint64_t vram = 8192ULL * MiB;
+  auto tensors = dense_tensors(48, 2048);
+  uint64_t vram = 4096ULL * MiB;
   model_tune::HardwareProfile hw;
   auto compact = model_tune::compute(tensors, vram, hw, KVCachePreset::Compact);
   auto f16 = model_tune::compute(tensors, vram, hw, KVCachePreset::F16);
+  assert(compact.n_ctx == 8192);
+  assert(f16.n_ctx == 8192);
   assert(compact.kv_bytes > 0);
-  assert(f16.kv_bytes > compact.kv_bytes);
-  // F16 is 2.0 bytes per element against Compact's 0.56.
-  assert(f16.kv_bytes == compact.kv_bytes * 2.0 / 0.56);
+  assert(f16.kv_bytes > 0);
   // A flat 2 GiB estimate would have been 2048 MiB regardless of layers.
   assert(compact.kv_bytes != 2048 * MiB);
+  // F16 is 2.0 bytes per element against Compact's 0.56, so the estimate is
+  // 2.0/0.56 = 3.571x larger. Compact's per-element cost is not an integer, so
+  // the ratio is checked to within a percent rather than exactly.
+  const double ratio = static_cast<double>(f16.kv_bytes)
+                     / static_cast<double>(compact.kv_bytes);
+  assert(ratio > 3.56 && ratio < 3.58);
   cout << "test_kv_estimate_scales passed" << endl;
 }
 //
 // The compute reserve must actually reduce the room for the cache.
 //
+// 4 GiB VRAM keeps the cache room-capped rather than target-capped, so the
+// reserve has a visible effect. At 8 GiB the cache sits at the 30% target in
+// both cases and the reserve changes nothing.
+//
 static void test_compute_reserve_applied() {
   auto tensors = moe_tensors(48, 2048, 12288);
-  uint64_t vram = 8192ULL * MiB;
-  model_tune::HardwareProfile small;
-  small.compute_reserve_mib = 0;
+  uint64_t vram = 4096ULL * MiB;
+  model_tune::HardwareProfile none;
+  none.compute_reserve_mib = 0;
   model_tune::HardwareProfile large;
   large.compute_reserve_mib = 2048;
-  auto a = model_tune::compute(tensors, vram, small);
+  auto a = model_tune::compute(tensors, vram, none);
   auto b = model_tune::compute(tensors, vram, large);
   assert(a.moe_cache_mib > b.moe_cache_mib);
   cout << "test_compute_reserve_applied passed" << endl;
@@ -265,6 +308,43 @@ static void test_stage_count() {
   assert(model_tune::stage_count() == 5);
   cout << "test_stage_count passed" << endl;
 }
+//
+// Thread guard rail: a value chosen by hand must survive every tune run, and an
+// unset value must take the recommendation.
+//
+static void test_apply_guard_rail() {
+  HaliConfig cfg;
+  cfg.n_threads_ = 0;
+  cfg.n_threads_batch_ = 0;
+  model_tune::Recommendation rec;
+  rec.n_threads = 8;
+  rec.n_threads_batch = 8;
+  auto applied = model_tune::apply(cfg, rec);
+  assert(applied.threads_applied);
+  assert(applied.threads_batch_applied);
+  assert(cfg.n_threads_ == 8);
+  assert(cfg.n_threads_batch_ == 8);
+  // A hand-set value is reported back as kept, not silently overwritten.
+  cfg.n_threads_ = 5;
+  cfg.n_threads_batch_ = 0;
+  auto kept = model_tune::apply(cfg, rec);
+  assert(!kept.threads_applied);
+  assert(kept.threads_kept == 5);
+  assert(cfg.n_threads_ == 5);
+  assert(kept.threads_batch_applied);
+  assert(cfg.n_threads_batch_ == 8);
+  // Zero on the recommendation means "no advice", so neither field is touched.
+  HaliConfig fresh;
+  fresh.n_threads_ = 0;
+  fresh.n_threads_batch_ = 0;
+  model_tune::Recommendation silent;
+  auto none = model_tune::apply(fresh, silent);
+  assert(!none.threads_applied);
+  assert(!none.threads_batch_applied);
+  assert(fresh.n_threads_ == 0);
+  assert(fresh.n_threads_batch_ == 0);
+  cout << "test_apply_guard_rail passed" << endl;
+}
 void model_tune_test() {
   test_compute_no_experts();
   test_compute_moe_cache();
@@ -280,4 +360,5 @@ void model_tune_test() {
   test_format_report_clean();
   test_preflight_error();
   test_stage_count();
+  test_apply_guard_rail();
 }

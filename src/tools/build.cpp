@@ -230,7 +230,12 @@ int scan_test_count(const std::string &sandbox) {
 
     int file_count = 0;
     std::string line;
+    bool skip_next = false;
     while (std::getline(f, line)) {
+      if (skip_next) {
+        skip_next = false;
+        continue;
+      }
       bool matched = false;
       for (const auto &pat : test_patterns) {
         if (line.find(pat) != std::string::npos) {
@@ -247,7 +252,13 @@ int scan_test_count(const std::string &sandbox) {
           matched = true;
         }
       }
-      if (matched) file_count++;
+      if (matched) {
+        file_count++;
+        // @Test is followed by the function declaration; skip it
+        if (line.find("@Test") != std::string::npos) {
+          skip_next = true;
+        }
+      }
     }
     count += file_count;
   }
@@ -471,7 +482,9 @@ static std::string deploy_android(const std::string &sandbox,
   }
   std::string result;
   result += "==> Deploying to device via adb...\n";
-  auto adb_out = run_command(adb + " install -r " + apk, status);
+  std::string install_cmd = adb + " install -r " + apk;
+  result += "==> " + install_cmd + "\n";
+  auto adb_out = run_command(install_cmd, status);
   if (adb_out.find("Success") != std::string::npos) {
     result += "==> APK installed successfully.\n";
     std::string pkg = extract_android_package(sandbox);

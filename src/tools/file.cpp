@@ -93,7 +93,7 @@ static std::pair<int, int> getBraceCounts(const std::string& code) {
   return {braceCount, parenCount};
 }
 
-static bool isBalanced(const std::string& code) {
+bool isBalanced(const std::string& code) {
   auto [braceCount, parenCount] = getBraceCounts(code);
   return braceCount == 0 && parenCount == 0;
 }
@@ -519,7 +519,13 @@ std::string tool_move(const std::string &src, const std::string &dst) {
   }
 
 
-  if (d.has_parent_path() && !fs::exists(d.parent_path())) { return "ERROR: parent dir missing: " + d.parent_path().string(); }
+  if (d.has_parent_path() && !fs::exists(d.parent_path())) {
+    std::error_code ec2;
+    fs::create_directories(d.parent_path(), ec2);
+    if (ec2) {
+      return "ERROR: cannot create parent dir: " + d.parent_path().string();
+    }
+  }
   std::error_code ec;
   fs::rename(s, d, ec);
   if (ec) {

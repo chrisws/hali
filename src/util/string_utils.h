@@ -36,6 +36,12 @@ namespace utils {
     for (char c : s) if (!isspace(static_cast<unsigned char>(c))) return false;
     return true;
   }
+  //
+  // Check if a character is a word character (alphanumeric or underscore)
+  //
+  inline bool is_word_char(char c) {
+    return isalnum(static_cast<unsigned char>(c)) || c == '_';
+  }
 
   //
   // Trims whitespace from both ends of a string

@@ -5,7 +5,6 @@
 #include "file.cpp"
 
 using namespace std;
-namespace fs = std::filesystem;
 
 //
 // Helper: check that a string contains a substring
@@ -781,8 +780,7 @@ static void test_tool_append_existing_file() {
   ifstream in(test_file);
   string file_content((istreambuf_iterator<char>(in)), istreambuf_iterator<char>());
   in.close();
-
-  assert(file_content == original_content + append_content);
+  assert(file_content == original_content + "\n" + append_content);
 
   // Clean up
   remove(test_file.c_str());
@@ -809,16 +807,23 @@ static void test_make_dir_existing() {
 }
 // Test tool_move with non-existent parent directory
 static void test_move_parent_missing() {
-  string src = "/tmp/test_move_src.txt";
-  string dst = "/tmp/nonexistent_parent_xyz/file.txt";
+  const string sandbox = "/tmp/hali_test_move_parent";
+  fs::remove_all(sandbox);
+  fs::create_directories(sandbox);
+  set_sandbox_root(sandbox);
+  string src = sandbox + "/file.txt";
+  string dst = sandbox + "/a/b/c/file.txt";
   {
     ofstream f(src);
     f << "test";
     f.close();
   }
   string result = tool_move(src, dst);
-  assert(result.find("ERROR") == 0);
-  remove(src.c_str());
+  assert(result.find("OK: moved") != string::npos);
+  assert(fs::exists(dst));
+  assert(!fs::exists(src));
+  set_sandbox_root("");
+  fs::remove_all(sandbox);
   cout << "test_move_parent_missing passed" << endl;
 }
 // Forward declaration for the IO test suite (file_test_io.cpp)

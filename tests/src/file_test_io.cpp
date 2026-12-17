@@ -30,6 +30,8 @@ static bool contains(const string &haystack, const string &needle) {
 // Test tool_append with multiple appends
 static void test_tool_append_multiple() {
   string test_file = "/tmp/test_append_multiple.txt";
+  // Create empty file first (tool_append requires existing file)
+  { ofstream f(test_file); f.close(); }
 
   // First append
   tool_append(test_file, "line 1\n");
@@ -55,6 +57,9 @@ static void test_tool_append_multiple() {
 static void test_tool_append_nested_dirs() {
   string test_file = "/tmp/nested/dir1/dir2/test.txt";
   string content = "Hello World";
+  // Create directory structure and empty file first
+  fs::create_directories("/tmp/nested/dir1/dir2");
+  { ofstream f(test_file); f.close(); }
 
   string result = tool_append(test_file, content);
   assert(result == "OK: appended to " + test_file);
@@ -77,6 +82,8 @@ static void test_tool_append_nested_dirs() {
 static void test_tool_append_curly_balanced() {
   string test_file = "/tmp/test_curly_append.js";
   string content = "function test() { return 1; }";
+  // Create empty file first
+  { ofstream f(test_file); f.close(); }
 
   string result = tool_append(test_file, content);
   assert(result == "OK: appended to " + test_file);
@@ -98,13 +105,17 @@ static void test_tool_append_curly_balanced() {
 static void test_tool_append_curly_unbalanced() {
   string test_file = "/tmp/test_curly_balanced.js";
   string content = "function test( { return 1; }";
+  // Create empty file first
+  { ofstream f(test_file); f.close(); }
 
   string result = tool_append(test_file, content);
   assert(result.find("ERROR") != string::npos);
   assert(result.find("unbalanced") != string::npos);
 
-  // Verify file was NOT created
-  assert(!fs::exists(test_file));
+  // Verify file is still empty (append was rejected)
+  assert(fs::exists(test_file));
+  { ifstream in(test_file); string fc((istreambuf_iterator<char>(in)), istreambuf_iterator<char>()); in.close(); assert(fc.empty()); }
+  remove(test_file.c_str());
 
   cout << "test_tool_append_curly_unbalanced passed" << endl;
 }
@@ -113,6 +124,8 @@ static void test_tool_append_curly_unbalanced() {
 static void test_tool_append_binary() {
   string test_file = "/tmp/test_append_binary.bin";
   string content = "\x00\x01\x02\x03\x04\x05";
+  // Create empty file first
+  { ofstream f(test_file); f.close(); }
 
   string result = tool_append(test_file, content);
   assert(result == "OK: appended to " + test_file);
@@ -135,6 +148,8 @@ static void test_tool_append_empty() {
   string test_file = "/tmp/test_append_empty.cpp";
   string content = "";
 
+  // Create empty file first
+  { ofstream f(test_file); f.close(); }
   string result = tool_append(test_file, content);
   assert(result == "OK: appended to " + test_file);
 
@@ -156,6 +171,8 @@ static void test_tool_append_special_chars() {
   string test_file = "/tmp/test_append_special.cpp";
   string content = "int main() { return 1; } // comment with \"quotes\" and 'apostrophes'";
 
+  // Create empty file first
+  { ofstream f(test_file); f.close(); }
   string result = tool_append(test_file, content);
   assert(result == "OK: appended to " + test_file);
 
@@ -177,6 +194,8 @@ static void test_tool_append_multiline() {
   string test_file = "/tmp/test_append_multiline.cpp";
   string content = "int main() {\n    int x = 1;\n    int y = 2;\n    return x + y;\n}";
 
+  // Create empty file first
+  { ofstream f(test_file); f.close(); }
   string result = tool_append(test_file, content);
   assert(result == "OK: appended to " + test_file);
 
@@ -197,6 +216,8 @@ static void test_tool_append_multiline() {
 static void test_tool_append_log() {
   string test_file = "/tmp/test_append.log";
 
+  // Create empty file first
+  { ofstream f(test_file); f.close(); }
   // Simulate log entries
   tool_append(test_file, "2024-01-01 10:00:00 INFO Starting application\n");
   tool_append(test_file, "2024-01-01 10:00:01 DEBUG Loading config\n");
@@ -561,6 +582,7 @@ static void test_append_no_balance_check() {
   string test_file = "/tmp/test_no_balance.cpp";
   // Remove if exists from prior runs
   fs::remove(test_file);
+  { ofstream f(test_file); f.close(); }
 
   // Append unbalanced opening brace WITH the flag — should succeed
   string content = "--no-balance-check\nint main() {\n";
@@ -584,6 +606,7 @@ static void test_append_no_balance_check_existing() {
   string test_file = "/tmp/test_no_balance_existing.cpp";
   fs::remove(test_file);
 
+  { ofstream f(test_file); f.close(); }
   // First append: opening (with flag to skip balance check)
   tool_append(test_file, "--no-balance-check\nvoid foo() {\n");
 
@@ -608,6 +631,7 @@ static void test_append_balance_check_still_enforced() {
   string test_file = "/tmp/test_balance_enforced.cpp";
   fs::remove(test_file);
 
+  { ofstream f(test_file); f.close(); }
   // Append unbalanced content WITHOUT the flag — should fail
   string result = tool_append(test_file, "int main() {\n");
   assert(result.find("ERROR: resulting file would have unbalanced braces") != string::npos);
