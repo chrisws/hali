@@ -73,7 +73,8 @@ static void slash_model(const std::string &rest, HaliConfig &cfg, Agent &agent, 
 //
 static void slash_tune_moe(const std::string &rest, HaliConfig &cfg, Agent &agent, Tui &tui) {
   std::string path = rest.empty() ? cfg.model_path_ : rest;
-  std::string result = model_tune::compute_runtime(path);
+  std::string result = model_tune::compute_runtime(path, cfg.kv_preset_,
+                                                  cfg.n_threads_);
   std::vector<std::string> lines;
   std::istringstream iss(result);
   std::string line;

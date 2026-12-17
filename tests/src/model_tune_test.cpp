@@ -345,6 +345,21 @@ static void test_apply_guard_rail() {
   assert(fresh.n_threads_batch_ == 0);
   cout << "test_apply_guard_rail passed" << endl;
 }
+//
+// A failed tune must leave the report untouched and explain itself in *error,
+// so the UI never shows a summary for settings that were never applied.
+//
+static void test_tune_staged_failure_report() {
+  HaliConfig cfg;
+  cfg.model_path_ = "/nonexistent/model.gguf";
+  std::string error;
+  std::string report = "untouched";
+  const bool ok = model_tune::tune_staged(cfg, nullptr, nullptr, &error, &report);
+  assert(!ok);
+  assert(!error.empty());
+  assert(report == "untouched");
+  cout << "test_tune_staged_failure_report passed" << endl;
+}
 void model_tune_test() {
   test_compute_no_experts();
   test_compute_moe_cache();
@@ -361,4 +376,5 @@ void model_tune_test() {
   test_preflight_error();
   test_stage_count();
   test_apply_guard_rail();
+  test_tune_staged_failure_report();
 }

@@ -35,6 +35,36 @@ constexpr int MAX_REPEAT = 50;
 void engine_set_abort_callback(void (*cb)(const char *msg)) {
   ggml_set_abort_callback(cb);
 }
+//
+// Process-wide capture of ggml/llama log output.
+//
+// Registering a backend (ggml_backend_load_all(), llama_backend_init()) makes
+// ggml emit device chatter through its logger. Until a callback is installed the
+// default writes it straight to stderr, which tears the notcurses display. This
+// capture is installed once at startup, before any engine exists, so the first
+// backend probe stays silent even when no Llama has been built yet. It holds no
+// engine pointer, so it remains valid after the engine is destroyed.
+//
+static void engine_log_capture(enum ggml_log_level level, const char *text,
+                               void *user_data) {
+  (void)user_data;
+  if (level != GGML_LOG_LEVEL_ERROR) {
+    return;  // info/debug chatter is neither shown nor logged
+  }
+  const std::string msg = text ? utils::trim(text) : std::string();
+  log_write(LEVEL_ERROR, "llama", "LLAMA: %s", msg.c_str());
+}
+//
+// Install the log capture that is active before any Llama exists. Idempotent;
+// the Llama constructor layers its own callback on top of it and the destructor
+// hands control back here so no callback outlives its engine.
+//
+void engine_init_logging() {
+  llama_log_set(engine_log_capture, nullptr);
+  const std::string path = std::string(".hali/hali-common.log");
+  common_log_set_file(common_log_main(), path.c_str());
+  common_log_set_verbosity_thold(0);
+}
 
 static bool read_vram(size_t &used, size_t &total) {
   size_t free = 0;
@@ -83,6 +113,10 @@ Llama::Llama() :
   _can_shift(false),
   _memory_flush(false),
   _seed(LLAMA_DEFAULT_SEED) {
+  // Capture library logging before the backend registry is built: the first
+  // ggml_backend_load_all() would otherwise print device info to stderr, over
+  // whatever the UI happens to be drawing.
+  engine_init_logging();
   llama_log_set([](enum ggml_log_level level, const char *text, void *user_data) {
     Llama *llama = static_cast<Llama *>(user_data);
     if (level == GGML_LOG_LEVEL_ERROR && llama->_last_error.empty()) {
@@ -95,12 +129,7 @@ Llama::Llama() :
     }
   }, this);
 
-  //
-  // capture logging from the llama.cpp's common module
-  //
-  const auto path = std::string(".hali/hali-common.log");
-  common_log_set_file(common_log_main(), path.c_str());
-  common_log_set_verbosity_thold(0);
+  // The common-module logger is installed by engine_init_logging() above.
 
   reset();
   llama_backend_init();
@@ -150,6 +179,9 @@ Llama::~Llama() {
   if (_model) {
     llama_model_free(_model);
   }
+  // Hand logging back to the engine-free capture: the callback installed by the
+  // constructor points at this instance, and ggml can still log after it dies.
+  llama_log_set(engine_log_capture, nullptr);
   llama_backend_free();
 }
 

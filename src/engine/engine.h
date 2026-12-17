@@ -190,6 +190,11 @@ struct ModelIter {
 // engine-level error occurs (e.g. OOM in ggml). Each backend
 // (llama) provides its own implementation.
 void engine_set_abort_callback(void (*cb)(const char *msg));
+// Install the process-wide ggml/llama log capture. Call this before anything can
+// register a backend (engine_detect_vram(), model load): with no callback ggml
+// writes device chatter straight to stderr, over whatever the UI is drawing.
+// Idempotent; the engine implementation layers its own callback on top.
+void engine_init_logging();
 // Read GGUF tensor metadata from a file (no Engine instance required).
 // Returns an empty vector on failure.
 vector<GgufTensorInfo> engine_get_gguf_tensors(const string &path);

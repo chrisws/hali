@@ -175,6 +175,11 @@ int main(int argc, char **argv) {
 
   log_write(LEVEL_INFO, "main", "hali starting");
   
+  // ── Capture engine logging ────────────────────────────────────────
+  // ggml emits device chatter the moment the backend registry is built, which
+  // the tuner does inside its progress popup. Install the capture here so
+  // nothing reaches stderr behind notcurses.
+  engine_init_logging();
   // ── Init curl globally ────────────────────────────────────────────
   curl_init();
 
@@ -221,6 +226,7 @@ int main(int argc, char **argv) {
     const int total = model_tune::stage_count();
     bool aborted = false;
     std::string tune_error;
+    std::string tune_report;
     tui.show_progress_modal("Model tune", total);
     const bool ok = model_tune::tune_staged(
         cfg,
@@ -231,7 +237,7 @@ int main(int argc, char **argv) {
             aborted = true;
           }
         },
-        &aborted, &tune_error);
+        &aborted, &tune_error, &tune_report);
     tui.dismiss_progress_modal();
     if (!ok) {
       if (aborted) {
@@ -242,10 +248,10 @@ int main(int argc, char **argv) {
       }
       tui.redraw_all();
     } else {
-      // Show the full report in a popup.
-      std::string report = model_tune::compute_runtime(cfg.model_path_);
+      // Show the report the tuner derived these settings from, so the popup
+      // cannot disagree with what is written to disk.
       std::vector<std::string> report_lines;
-      std::istringstream iss(report);
+      std::istringstream iss(tune_report);
       std::string line;
       while (std::getline(iss, line)) {
         report_lines.push_back(line);
@@ -287,21 +293,30 @@ int main(int argc, char **argv) {
       } else {
         tui.append_line(ICON_SYS + "MCP not enabled");
       }
-      tui.append_line(ICON_SYS + "Loading context...");
+      // A second popup covers the gap left when the model-load popup closes:
+      // building the system prompt, resetting the conversation and loading the
+      // embedding model. The embed path shows its own popup, which takes over
+      // and dismisses itself; the trailing dismiss is then a no-op.
+      tui.show_loading_modal_popup("System context...");
+      std::string sysp = cfg.build_system_prompt();
+      agent.reset_conversation(sysp);
+      bool embed_ok = true;
+      if (!cfg.embed_path_.empty() && cfg.rag_enabled_) {
+        embed_ok = agent.setup_embed(cfg.embed_path_);
+        agent.knowledge().set_active_files(cfg.rag_files_);
+      }
+      tui.dismiss_modal_popup();
       for (const auto &kf : cfg.knowledge_files_) {
         std::ifstream f(kf);
         if (f) {
           tui.append_line(ICON_SYS + kf);
         }
       }
-      tui.redraw_all();
-      std::string sysp = cfg.build_system_prompt();
-      agent.reset_conversation(sysp);
-      if (!cfg.embed_path_.empty() && cfg.rag_enabled_) {
-        agent.setup_embed(cfg.embed_path_);
-        agent.knowledge().set_active_files(cfg.rag_files_);
+      if (embed_ok) {
+        tui.append_line(ICON_SYS + "System ready 🚀");
+      } else {
+        tui.append_line(ICON_SYS + "Ready (embedding model unavailable)");
       }
-      tui.append_line(ICON_SYS + "System ready 🚀");
       tui.redraw_all();
     } else {
       tui.append_line(ICON_SYS + "Model failed to load");

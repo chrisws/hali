@@ -330,7 +330,7 @@ int stage_count() {
 // outcome. Fills *error with a human-readable reason on failure.
 //
 bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress,
-                 bool *aborted, std::string *error) {
+                 bool *aborted, std::string *error, std::string *report_out) {
   const int total = stage_count();
   auto report = [&](int step) {
     if (on_progress) {
@@ -360,6 +360,9 @@ bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress,
     return false;
   }
   report(3);
+  // Threads are written only while unset, so the summary must describe the value
+  // the config held *before* apply(), not the one it holds afterwards.
+  const int threads_before = cfg.n_threads_;
   apply(cfg, rec);
   persist_measured(cfg, hw);
   if (stop()) {
@@ -377,6 +380,9 @@ bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress,
     return false;
   }
   report(5);
+  if (report_out != nullptr) {
+    *report_out = format_report(path, vram, hw, rec, threads_before);
+  }
   return true;
 }
 
@@ -447,7 +453,8 @@ std::string format_report(const std::string &path, std::uint64_t vram,
 // Compute a runtime MoE tune report for the given model path.
 // Returns a formatted report string. Empty string on failure.
 //
-std::string compute_runtime(const std::string &model_path) {
+std::string compute_runtime(const std::string &model_path,
+                            KVCachePreset preset, int current_threads) {
   if (model_path.empty()) {
     return "tune: no model path specified";
   }
@@ -457,8 +464,8 @@ std::string compute_runtime(const std::string &model_path) {
   if (!gather(model_path, tensors, vram, hw)) {
     return "tune: cannot use " + model_path + " (model or GPU unavailable)";
   }
-  const Recommendation rec = compute(tensors, vram, hw);
-  return format_report(model_path, vram, hw, rec);
+  const Recommendation rec = compute(tensors, vram, hw, preset);
+  return format_report(model_path, vram, hw, rec, current_threads);
 }
 //
 // Pre-flight: attempt to load the model with current config settings.

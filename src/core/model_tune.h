@@ -89,15 +89,22 @@ ApplyResult apply(HaliConfig &cfg, const Recommendation &rec);
 // Staged pipeline: scan, compute, apply, pre-flight. Reports progress stage by
 // stage so a caller can drive a popup. Returns false when the model or GPU
 // cannot be used, or when *aborted was set by the caller mid-run. Fills *error
-// with a human-readable reason on failure.
+// with a human-readable reason on failure, and *report with the summary the
+// settings were derived from, so the UI shows exactly what was applied instead
+// of a second, independent derivation that can disagree with it.
 //
 bool tune_staged(HaliConfig &cfg, const ProgressFn &on_progress,
-                 bool *aborted = nullptr, std::string *error = nullptr);
+                 bool *aborted = nullptr, std::string *error = nullptr,
+                 std::string *report = nullptr);
 //
-// Compute a runtime MoE tune report for the given model path.
-// Returns a formatted report string. Empty string on failure.
+// Compute a runtime MoE tune report for the given model path. Read-only: it
+// applies nothing and saves nothing, so it is safe to use as a preview. Pass the
+// preset the tuner uses, otherwise the preview disagrees with apply(). Empty
+// string on failure.
 //
-std::string compute_runtime(const std::string &model_path);
+std::string compute_runtime(const std::string &model_path,
+                            KVCachePreset preset = KVCachePreset::Compact,
+                            int current_threads = 0);
 //
 // Pure formatter: builds a multi-line report string from the scan results.
 // No console output; the caller decides how to render the lines.
