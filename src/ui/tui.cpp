@@ -366,38 +366,49 @@ void Tui::redraw_chat() {
 void Tui::redraw_input() const {
   ncplane_erase(inputpl_);
   set_plane_bg(inputpl_, Color::ColorElement::INPUT_BACKGROUND);
-
   if (thinking_) {
-    static constexpr const char *BLOCKS[] = { "-", "~", "≈", "~", "-" };
-    static constexpr int    N_BLOCKS = 5;
-    static constexpr double FREQ     = 0.25;  // gentler wave
-    static constexpr double SPEED    = 0.15;  // slower scroll
-    static constexpr int    DELAY    = 12;    // frames before animation starts
-
+    static constexpr const char *BLOCKS[] = { "·", "∙", "•", "◦", "∙", "·" };
+    static constexpr int    N_BLOCKS = 6;
+    static constexpr double FREQ     = 0.25;
+    static constexpr double SPEED    = 0.15;
+    static constexpr int    DELAY    = 12;
     if (spinner_frame_ < DELAY) {
-      // still just a plain separator during the pause
-      ncplane_set_channels(inputpl_, inp_ch(80, 120, 160));
-      std::string sep(term_cols_, '-');
-      ncplane_putstr_yx(inputpl_, 0, 0, sep.c_str());
+      // gentle gradient separator during the pause
+      for (int col = 0; col < term_cols_; ++col) {
+        float t = static_cast<float>(col) / std::max(1, term_cols_ - 1);
+        int r = 55 + static_cast<int>(t * 25);
+        int g = 85 + static_cast<int>(t * 35);
+        int b = 120 + static_cast<int>(t * 45);
+        ncplane_set_channels(inputpl_, inp_ch(r, g, b));
+        ncplane_putstr_yx(inputpl_, 0, col, "─");
+      }
     } else {
-      int frame = spinner_frame_ - DELAY;  // animation frame relative to start
+      int frame = spinner_frame_ - DELAY;
+      double pulse = 0.85 + 0.15 * std::sin(frame * 0.08);
       for (int col = 0; col < term_cols_; ++col) {
         double phase = (col * FREQ) - (frame * SPEED);
-        int idx = static_cast<int>(((std::sin(phase) + 1.0) * 0.5 * (N_BLOCKS - 1)));
+        double wave = (std::sin(phase) + 1.0) * 0.5;
+        int idx = static_cast<int>(wave * (N_BLOCKS - 1));
         idx = std::max(0, std::min(idx, N_BLOCKS - 1));
-        // subtle brightness shift — blue-grey, not full glow
-        int brightness = 80 + idx * 20;
-        ncplane_set_channels(inputpl_, inp_ch(brightness, brightness + 20, brightness + 40));
+        int r = static_cast<int>((60 + wave * 30) * pulse);
+        int g = static_cast<int>((120 + wave * 80) * pulse);
+        int b = static_cast<int>((180 + wave * 60) * pulse);
+        ncplane_set_channels(inputpl_, inp_ch(r, g, b));
         ncplane_putstr_yx(inputpl_, 0, col, BLOCKS[idx]);
       }
     }
     ncplane_set_channels(inputpl_, inp_ch(140, 140, 180));
     ncplane_putstr_yx(inputpl_, 1, 2, thinking_phrase_.c_str());
   } else {
-    // draw the border
-    set_plane_fg(inputpl_, Color::ColorElement::INPUT_BORDER);
-    std::string sep(term_cols_, '-');
-    ncplane_putstr_yx(inputpl_, 0, 0, sep.c_str());
+    // gradient border
+    for (int col = 0; col < term_cols_; ++col) {
+      float t = static_cast<float>(col) / std::max(1, term_cols_ - 1);
+      int r = 55 + static_cast<int>(t * 25);
+      int g = 85 + static_cast<int>(t * 35);
+      int b = 120 + static_cast<int>(t * 45);
+      ncplane_set_channels(inputpl_, inp_ch(r, g, b));
+      ncplane_putstr_yx(inputpl_, 0, col, "─");
+    }
 
     // draw the prompt character
     const std::string prompt = " ❯ ";
@@ -692,15 +703,30 @@ void Tui::update_progress(int current, int total, int chunks) {
   // Line 1: title
   ncplane_putstr_yx(modal_plane_, 0, 2, "Working…");
 
-  // Line 2: progress bar
-  std::string bar;
+  // Line 2: gradient progress bar with shimmer edge
   int filled = (bar_w * pct) / 100;
-  bar.reserve(bar_w);
   for (int i = 0; i < bar_w; i++) {
-    bar += (i < filled) ? "\xE2\x96\x88" : "\xE2\x96\x91";
+    float t = static_cast<float>(i) / std::max(1, bar_w - 1);
+    if (i < filled) {
+      int r = static_cast<int>(30 + t * 20);
+      int g = static_cast<int>(100 + t * 100);
+      int b = static_cast<int>(200 + t * 55);
+      uint64_t ch = NCCHANNELS_INITIALIZER(r, g, b, bg.r, bg.g, bg.b);
+      ncplane_set_channels(modal_plane_, ch);
+      ncplane_putstr_yx(modal_plane_, 1, 2 + i, "█");
+    } else if (i == filled && pct > 0 && pct < 100) {
+      uint64_t ch = NCCHANNELS_INITIALIZER(180, 240, 255, bg.r, bg.g, bg.b);
+      ncplane_set_channels(modal_plane_, ch);
+      ncplane_putstr_yx(modal_plane_, 1, 2 + i, "▐");
+    } else {
+      uint64_t ch = NCCHANNELS_INITIALIZER(40, 60, 80, bg.r, bg.g, bg.b);
+      ncplane_set_channels(modal_plane_, ch);
+      ncplane_putstr_yx(modal_plane_, 1, 2 + i, "░");
+    }
   }
-  std::string bar_line = std::format(" [{}] {}% ", bar, pct);
-  ncplane_putstr_yx(modal_plane_, 1, 2, bar_line.c_str());
+  ncplane_set_channels(modal_plane_, text_ch);
+  std::string pct_str = std::format(" {}%", pct);
+  ncplane_putstr_yx(modal_plane_, 1, 2 + bar_w, pct_str.c_str());
 
   // Line 3: detail
   std::string detail = std::format("  {}/{} files  ({} chunks)",
