@@ -282,7 +282,7 @@ int main(int argc, char **argv) {
 
   // ── Init agent ────────────────────────────────────────────────────
   Agent agent(cfg, tui, mcp_client);
-  if (!cfg.model_path_.empty()) {
+  if (!cfg.model_path_.empty() || cfg.remote_enabled_) {
     if (agent.setup_model()) {
       if (mcp_client.enabled()) {
         if (cfg.mcp_context_.empty()) {

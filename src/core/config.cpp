@@ -290,6 +290,17 @@ void HaliConfig::load_settings() {
     web.get_bool("enabled", web_enabled_);
     web.get_int("port", web_port_);
   }
+  // ── remote section (remote inference engine) ──────────────────
+  auto remote = root.get_child("remote");
+  if (remote.is_object()) {
+    remote.get_bool("enabled", remote_enabled_);
+    remote.get_str("base_url", remote_base_url_);
+    remote.get_str("api_key", remote_api_key_);
+    remote.get_str("model", remote_model_);
+    remote.get_int("timeout_secs", remote_timeout_secs_);
+    remote.get_str("endpoint_path", remote_endpoint_path_);
+    remote.get_str("models_path", remote_models_path_);
+  }
 
   // ── tools section ──────────────────────────────────────────────
   auto tools = root.get_child("tools");
@@ -864,6 +875,15 @@ std::string HaliConfig::introspect() const {
   auto web = root.get_child("web");
   web.set_bool("enabled", web_enabled_);
   web.set_int("port", web_port_);
+  // remote
+  auto remote = root.get_child("remote");
+  remote.set_bool("enabled", remote_enabled_);
+  remote.set_str("base_url", remote_base_url_);
+  remote.set_str("api_key", remote_api_key_);
+  remote.set_str("model", remote_model_);
+  remote.set_int("timeout_secs", remote_timeout_secs_);
+  remote.set_str("endpoint_path", remote_endpoint_path_);
+  remote.set_str("models_path", remote_models_path_);
 
   // tools
   auto tools = root.get_child("tools");
@@ -886,6 +906,16 @@ std::string HaliConfig::introspect() const {
   return doc.to_string(json::WriteFlag::Pretty);
 }
 
+WebConfig HaliConfig::remote_config() const {
+  WebConfig cfg;
+  cfg.base_url      = remote_base_url_;
+  cfg.api_key       = remote_api_key_;
+  cfg.model_name    = remote_model_;
+  cfg.timeout_secs  = remote_timeout_secs_;
+  cfg.endpoint_path = remote_endpoint_path_;
+  cfg.models_path   = remote_models_path_;
+  return cfg;
+}
 std::string HaliConfig::mode_string() const {
   std::string s;
   if (modes_.web)       s += "\U0001F310";  // 🌐

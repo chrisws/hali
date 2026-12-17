@@ -18,6 +18,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 file(GLOB TEST_CORE_SOURCES  ${CMAKE_CURRENT_SOURCE_DIR}/../src/core/*.cpp)
 file(GLOB TEST_ENGINE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../src/engine/*.cpp)
 file(GLOB TEST_ENGINE_LLAMA_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../src/engine/llama/*.cpp)
+file(GLOB TEST_ENGINE_WEB_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../src/engine/web/*.cpp)
 file(GLOB TEST_UI_SOURCES    ${CMAKE_CURRENT_SOURCE_DIR}/../src/ui/*.cpp)
 file(GLOB TEST_TOOLS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../src/tools/*.cpp)
 file(GLOB TEST_UTIL_SOURCES  ${CMAKE_CURRENT_SOURCE_DIR}/../src/util/*.cpp)
@@ -88,6 +89,7 @@ add_executable(hali_tests
   ${TEST_CORE_SOURCES}
   ${TEST_ENGINE_SOURCES}
   ${TEST_ENGINE_LLAMA_SOURCES}
+  ${TEST_ENGINE_WEB_SOURCES}
   ${TEST_UI_SOURCES}
   ${TEST_TOOLS_SOURCES}
   ${TEST_UTIL_SOURCES}
@@ -136,6 +138,8 @@ add_executable(hali_tests
   src/model_tune_test.cpp
   src/cpu_info_test.cpp
   src/patch_test.cpp
+  src/web_config_test.cpp
+  src/web_engine_test.cpp
   src/main.cpp
 )
 
@@ -157,6 +161,7 @@ target_include_directories(hali_tests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../src
   ${CMAKE_CURRENT_SOURCE_DIR}/../src/core
   ${CMAKE_CURRENT_SOURCE_DIR}/../src/engine
+  ${CMAKE_CURRENT_SOURCE_DIR}/../src/engine/web
   ${CMAKE_CURRENT_SOURCE_DIR}/../src/ui
   ${CMAKE_CURRENT_SOURCE_DIR}/../src/tools
   ${CMAKE_CURRENT_SOURCE_DIR}/../src/util

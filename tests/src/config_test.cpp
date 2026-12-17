@@ -607,6 +607,75 @@ static void test_session_key() {
   cout << "test_session_key passed" << endl;
 }
 
+static void test_remote_defaults() {
+  HaliConfig cfg;
+  assert(cfg.remote_enabled_ == false);
+  assert(cfg.remote_base_url_.empty());
+  assert(cfg.remote_model_.empty());
+  assert(cfg.remote_timeout_secs_ == 120);
+  assert(cfg.remote_endpoint_path_ == "/chat/completions");
+  assert(cfg.remote_models_path_ == "/models");
+  // An unconfigured remote config must not validate.
+  WebConfig wcfg = cfg.remote_config();
+  string err;
+  assert(!wcfg.validate(err));
+  cout << "test_remote_defaults passed" << endl;
+}
+static void test_remote_load() {
+  const string sandbox = "/tmp/hali_test_remote";
+  const string path = sandbox + "/.hali/settings.json";
+  const string content =
+    "{\n"
+    "  \"web\": { \"enabled\": true, \"port\": 9090 },\n"
+    "  \"remote\": {\n"
+    "    \"enabled\": true,\n"
+    "    \"base_url\": \"http://localhost:11434/v1\",\n"
+    "    \"api_key\": \"secret\",\n"
+    "    \"model\": \"remote-model\",\n"
+    "    \"timeout_secs\": 45,\n"
+    "    \"endpoint_path\": \"/chat/completions\",\n"
+    "    \"models_path\": \"/models\"\n"
+    "  }\n"
+    "}\n";
+  {
+    std::filesystem::create_directories(sandbox + "/.hali");
+    ofstream f(path);
+    f << content;
+  }
+  HaliConfig cfg;
+  cfg.sandbox_ = sandbox;
+  cfg.load_settings();
+  assert(cfg.remote_enabled_ == true);
+  assert(cfg.remote_base_url_ == "http://localhost:11434/v1");
+  assert(cfg.remote_api_key_ == "secret");
+  assert(cfg.remote_model_ == "remote-model");
+  assert(cfg.remote_timeout_secs_ == 45);
+  // The GUI web section must stay independent of the remote section.
+  assert(cfg.web_enabled_ == true);
+  assert(cfg.web_port_ == 9090);
+  WebConfig wcfg = cfg.remote_config();
+  string err;
+  assert(wcfg.validate(err));
+  assert(wcfg.base_url == "http://localhost:11434/v1");
+  assert(wcfg.api_key == "secret");
+  assert(wcfg.model_name == "remote-model");
+  assert(wcfg.timeout_secs == 45);
+  assert(wcfg.completions_url() == "http://localhost:11434/v1/chat/completions");
+  std::error_code ec;
+  std::filesystem::remove_all(sandbox, ec);
+  cout << "test_remote_load passed" << endl;
+}
+static void test_remote_custom_paths() {
+  HaliConfig cfg;
+  cfg.remote_base_url_ = "https://api.example.com";
+  cfg.remote_model_ = "m";
+  cfg.remote_endpoint_path_ = "/v1/chat";
+  cfg.remote_models_path_ = "/v1/models";
+  WebConfig wcfg = cfg.remote_config();
+  assert(wcfg.completions_url() == "https://api.example.com/v1/chat");
+  assert(wcfg.models_url() == "https://api.example.com/v1/models");
+  cout << "test_remote_custom_paths passed" << endl;
+}
 void config_test() {
   cout << "=== Config Tests (plan 12) ===\n\n";
   test_session_key();
@@ -634,5 +703,8 @@ void config_test() {
   test_tools_adb_set_value();
   test_tools_adb_introspect();
   test_tools_adb_load();
+  test_remote_defaults();
+  test_remote_load();
+  test_remote_custom_paths();
   cout << "\nAll config tests passed!\n" << endl;
 }

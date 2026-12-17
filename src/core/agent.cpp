@@ -58,6 +58,9 @@ void Agent::apply_generation_params() const {
 // Shows a modal loading popup while the model loads.
 //
 bool Agent::setup_model() {
+  if (cfg_.remote_enabled_) {
+    return setup_remote_model();
+  }
   if (cfg_.model_path_.empty()) {
     tui_.append_line(ICON_SYS + "No model loaded.  Use /model <path> to load a GGUF.");
     tui_.redraw_all();
@@ -148,6 +151,36 @@ bool Agent::setup_model() {
   return true;
 }
 
+bool Agent::setup_remote_model() {
+  WebConfig wcfg = cfg_.remote_config();
+  std::string err;
+  if (!wcfg.validate(err)) {
+    tui_.append_line(ICON_ERR + "Remote engine not configured: " + err);
+    tui_.redraw_all();
+    return false;
+  }
+  set_sandbox_root(cfg_.sandbox_);
+  tui_.show_loading_modal_popup(wcfg.model_name);
+  // Destroy the iterator first - it holds references into the llama context.
+  iter_.reset();
+  model_loaded_ = false;
+  engine_ = create_web_engine(wcfg);
+  apply_generation_params();
+  ModelLoad load;
+  if (!engine_->load_model(load)) {
+    tui_.dismiss_modal_popup();
+    tui_.append_line(ICON_ERR + engine_->last_error());
+    tui_.redraw_all();
+    return false;
+  }
+  ModelMemoryInfo mem = engine_->memory_info();
+  cached_mem_info_ = mem;
+  last_mem_update_ = std::chrono::steady_clock::now();
+  tui_.dismiss_modal_popup();
+  tui_.setup_model(wcfg.model_name, mem, cfg_.thinking_);
+  model_loaded_ = true;
+  return true;
+}
 bool Agent::setup_embed(const std::string &path) {
   if (!engine_->supports_rag()) {
     tui_.append_line(ICON_SYS + "Embedding not supported by current engine");

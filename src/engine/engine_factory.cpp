@@ -5,10 +5,14 @@
 // This program is distributed under the terms of the GPL v2.0
 // Download the GNU Public License (GPL) from www.gnu.org
 //
-
 #include "engine_factory.h"
 #include "llama/llama_sb.h"
-
+#include "web/web_engine.h"
 std::unique_ptr<Engine> create_engine() {
   return std::make_unique<Llama>();
+}
+std::unique_ptr<Engine> create_web_engine(const WebConfig &config) {
+  auto engine = std::make_unique<WebEngine>();
+  engine->set_config(config);
+  return engine;
 }

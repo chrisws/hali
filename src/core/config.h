@@ -14,6 +14,7 @@
 #include <filesystem>
 #include "engine.h"
 #include "run_allowed.h"
+#include "web/web_config.h"
 
 namespace fs = std::filesystem;
 
@@ -87,6 +88,15 @@ struct HaliConfig {
   int   top_k_          = 20;
   bool  web_enabled_    = false;
   int   web_port_       = 8080;
+  // Remote engine (OpenAI-compatible HTTP endpoint).
+  // Independent of web_enabled_, which controls the GUI web display.
+  bool  remote_enabled_ = false;
+  std::string remote_base_url_;
+  std::string remote_api_key_;
+  std::string remote_model_;
+  int   remote_timeout_secs_      = 120;
+  std::string remote_endpoint_path_ = "/chat/completions";
+  std::string remote_models_path_   = "/models";
   int   mtp_n_max_      = 3;
   int   mtp_n_min_      = 0;
   float mtp_p_min_      = 0.0f;
@@ -159,6 +169,9 @@ struct HaliConfig {
 
   static std::string gui_help();
   std::string mode_string() const;
+  // Build a WebConfig from the remote_* settings.
+  // Callers should check remote_enabled_ and validate() before use.
+  WebConfig remote_config() const;
 
 private:
   static std::string prompt_file_ops();

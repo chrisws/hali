@@ -112,6 +112,8 @@ void stats_screen_test();
 void model_tune_test();
 void cpu_info_test();
 void patch_test();
+void run_web_config_tests();
+void run_web_engine_tests();
 
 int main() {
   log_open_console();
@@ -158,6 +160,8 @@ int main() {
   run_htp_test("model_scan", model_scan_test);
   run_htp_test("stats_screen", stats_screen_test);
   run_htp_test("model_tune", model_tune_test);
+  run_htp_test("web_config", run_web_config_tests);
+  run_htp_test("web_engine", run_web_engine_tests);
   run_htp_test("patch", patch_test);
 
   return g_failures ? 1 : 0;
