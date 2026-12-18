@@ -138,6 +138,7 @@ add_executable(hali_tests
   src/model_tune_test.cpp
   src/cpu_info_test.cpp
   src/patch_test.cpp
+  src/skills_generated_test.cpp
   src/web_config_test.cpp
   src/web_engine_test.cpp
   src/main.cpp

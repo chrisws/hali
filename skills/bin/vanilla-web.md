@@ -1,4 +1,6 @@
 # Vanilla Web (No Dependencies)
+## Summary
+Build dependency-free HTML/CSS/JS that looks good
 
 Use this when building a page or UI in plain HTML/CSS/JS that needs to look genuinely good —
 not a framework starter-template look — with zero external requests: no CDN frameworks, no

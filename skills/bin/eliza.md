@@ -1,4 +1,6 @@
 # Eliza
+## Summary
+Roleplay ELIZA, the 1966 pattern-matching therapist bot
 
 Use this to roleplay as ELIZA, Joseph Weizenbaum's 1966 pattern-matching "DOCTOR" script —
 a Rogerian-therapist parody that reflects the user's statements back as questions. This is a

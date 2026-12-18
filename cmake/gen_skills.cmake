@@ -2,57 +2,104 @@
 #
 # Invoked via: include(cmake/gen_skills.cmake)
 #
+# A skill file declares its picker blurb with a "## Summary" subheading placed
+# directly under the title. The first prose line after that heading is used
+# verbatim. Files without the marker fall back to the first prose line after
+# the title, which is frequently a wrapped mid-sentence fragment.
+#
 # Produces: ${CMAKE_BINARY_DIR}/skills_generated.h
-
-file(GLOB HALI_SKILL_FILES ${CMAKE_SOURCE_DIR}/skills/bin/*.md)
+set(HALI_SKILLS_DIR "${CMAKE_CURRENT_LIST_DIR}/../skills/bin")
+file(GLOB HALI_SKILL_FILES "${HALI_SKILLS_DIR}/*.md")
 list(SORT HALI_SKILL_FILES)
-
+# Pull a one-line summary out of markdown content.
+# Result is returned as HALI_SKILL_SUMMARY in the caller scope.
+function(hali_skill_summary content)
+  string(REPLACE "\r\n" "\n" text "${content}")
+  string(REPLACE "\n" ";" lines "${text}")
+  set(summary "")
+  set(after_marker 0)
+  foreach(line IN LISTS lines)
+    string(STRIP "${line}" trimmed)
+    if(after_marker)
+      if(NOT trimmed STREQUAL "" AND NOT trimmed MATCHES "^#")
+        set(summary "${trimmed}")
+        break()
+      endif()
+    elseif(trimmed MATCHES "^##[ \t]*[Ss]ummary")
+      set(after_marker 1)
+    endif()
+  endforeach()
+  if(summary STREQUAL "")
+    foreach(line IN LISTS lines)
+      string(STRIP "${line}" trimmed)
+      if(NOT trimmed STREQUAL "" AND NOT trimmed MATCHES "^#")
+        set(summary "${trimmed}")
+        break()
+      endif()
+    endforeach()
+    set(HALI_SKILL_SUMMARY_SOURCE "fallback" PARENT_SCOPE)
+  else()
+    set(HALI_SKILL_SUMMARY_SOURCE "marker" PARENT_SCOPE)
+  endif()
+  set(HALI_SKILL_SUMMARY "${summary}" PARENT_SCOPE)
+endfunction()
+# Shorten to at most 55 characters, backing off to a word boundary so the cut
+# never lands inside a word or a multi-byte UTF-8 sequence.
+function(hali_skill_truncate text)
+  string(LENGTH "${text}" len)
+  if(len LESS_EQUAL 55)
+    set(HALI_SKILL_TRUNCATED "${text}" PARENT_SCOPE)
+    return()
+  endif()
+  set(cut 52)
+  math(EXPR pos "${cut} - 1")
+  while(pos GREATER 0)
+    string(SUBSTRING "${text}" ${pos} 1 ch)
+    if(ch STREQUAL " ")
+      set(cut ${pos})
+      break()
+    endif()
+    math(EXPR pos "${pos} - 1")
+  endwhile()
+  string(SUBSTRING "${text}" 0 ${cut} head)
+  string(APPEND head "...")
+  set(HALI_SKILL_TRUNCATED "${head}" PARENT_SCOPE)
+endfunction()
+# Render markdown content as a single-line C string literal body.
+function(hali_skill_escape content)
+  string(REPLACE "\r" "" text "${content}")
+  string(REPLACE "\\" "\\\\" text "${text}")
+  string(REPLACE "\"" "\\\"" text "${text}")
+  string(REPLACE "\n" "\\n" text "${text}")
+  set(HALI_SKILL_ESCAPED "${text}" PARENT_SCOPE)
+endfunction()
 set(SKILL_ENTRIES "")
-
-foreach(skill_file ${HALI_SKILL_FILES})
-  # ── name: filename stem, lowercase, hyphens → underscores ──
+set(MARKER_COUNT 0)
+set(FALLBACK_COUNT 0)
+foreach(skill_file IN LISTS HALI_SKILL_FILES)
   get_filename_component(skill_name ${skill_file} NAME_WE)
   string(TOLOWER "${skill_name}" skill_name)
   string(REPLACE "-" "_" skill_name "${skill_name}")
-
-  # ── read file content ──
-  file(READ ${skill_file} skill_content)
-
-  # ── summary: first non-empty, non-heading line after the title ──
-  string(REPLACE "\n" ";" skill_lines "${skill_content}")
-  # Remove the first line (the # Title heading)
-  list(REMOVE_AT skill_lines 0)
-  set(skill_summary "")
-  foreach(line ${skill_lines})
-    if(NOT line MATCHES "^#" AND NOT line MATCHES "^[ \t]*$")
-      set(skill_summary "${line}")
-      break()
-    endif()
-  endforeach()
-  # Trim leading/trailing whitespace from summary
-  string(STRIP skill_summary skill_summary)
-  # Truncate to 55 chars
-  string(LENGTH skill_summary summary_len)
-  if(summary_len GREATER 55)
-    string(SUBSTRING skill_summary 0 55 skill_summary)
-    string(APPEND skill_summary "…")
+  file(READ "${skill_file}" skill_content)
+  hali_skill_summary("${skill_content}")
+  if(HALI_SKILL_SUMMARY_SOURCE STREQUAL "marker")
+    math(EXPR MARKER_COUNT "${MARKER_COUNT} + 1")
+  else()
+    math(EXPR FALLBACK_COUNT "${FALLBACK_COUNT} + 1")
   endif()
-
-  # ── escape content as a C string literal ──
-  set(escaped "${skill_content}")
-  # 1. Escape backslashes
-  string(REPLACE "\\" "\\\\" escaped "${escaped}")
-  # 2. Escape double quotes
-  string(REPLACE "\"" "\\\"" escaped "${escaped}")
-  # 3. Replace newlines with \n
-  string(REPLACE "\n" "\\n" escaped "${escaped}")
-
-  # ── append entry ──
-  set(SKILL_ENTRIES "${SKILL_ENTRIES}  {\"${skill_name}\",\n   \"${skill_summary}\",\n   \"${escaped}\"},\n")
+  hali_skill_truncate("${HALI_SKILL_SUMMARY}")
+  hali_skill_escape("${skill_content}")
+  string(APPEND SKILL_ENTRIES
+    "  {\"${skill_name}\",\n   \"${HALI_SKILL_TRUNCATED}\",\n   \"${HALI_SKILL_ESCAPED}\"},\n")
 endforeach()
+# An empty SKILLS[] is not valid C++, so keep one placeholder entry if the
+# skills directory is missing or empty.
 list(LENGTH HALI_SKILL_FILES SKILL_COUNT)
-
-# ── write generated header ──
+if(SKILL_COUNT EQUAL 0)
+  message(WARNING "No skill markdown files found in ${HALI_SKILLS_DIR}")
+  set(SKILL_ENTRIES "  {\"none\",\n   \"No skills available\",\n   \"\"},\n")
+  set(SKILL_COUNT 1)
+endif()
 set(SKILLS_HEADER "#ifndef SKILLS_GENERATED_H\n")
 string(APPEND SKILLS_HEADER "#define SKILLS_GENERATED_H\n\n")
 string(APPEND SKILLS_HEADER "#include <string>\n")
@@ -81,6 +128,6 @@ string(APPEND SKILLS_HEADER "  }\n")
 string(APPEND SKILLS_HEADER "  return v;\n")
 string(APPEND SKILLS_HEADER "}\n\n")
 string(APPEND SKILLS_HEADER "#endif\n")
-
 file(WRITE ${CMAKE_BINARY_DIR}/skills_generated.h "${SKILLS_HEADER}")
-message(STATUS "Generated skills_generated.h with ${SKILL_COUNT} skills")
+message(STATUS "Generated skills_generated.h with ${SKILL_COUNT} skills "
+  "(${MARKER_COUNT} from ## Summary, ${FALLBACK_COUNT} fallback)")

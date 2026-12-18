@@ -2,6 +2,8 @@
 
 # Graph Tree View JSON Format
 
+## Summary
+JSON schema for TOOL:GRAPH tree and bar charts
 This document describes the JSON format for creating tree-view graphs with nested children in Hali.
 
 ## Overview

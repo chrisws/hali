@@ -1,4 +1,6 @@
 # Adventure
+## Summary
+Run a generative text-adventure game, turn by turn
 
 Use this to run a generative text-adventure game: an interactive fiction session invented on
 the fly, with the user playing a character and choosing actions each turn. Use `TOOL:ASK` to

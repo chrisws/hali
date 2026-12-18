@@ -1,4 +1,6 @@
 # Skill: Project Layouts for Unit Tests
+## Summary
+Folder layouts and test placement for 4 languages
 
 This skill documents the expected folder structures for C++, Java, Kotlin,
 and JavaScript projects. Use it when refactoring code, adding new modules,

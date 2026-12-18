@@ -1,4 +1,6 @@
 # Skill: Security Audit
+## Summary
+Audit the sandbox for prompt-injection attacks
 ## When to use
 When the sandbox has not been security audited (Hali shows a warning at
 startup), or when new untrusted files have been added to the sandbox.

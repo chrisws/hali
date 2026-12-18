@@ -1,4 +1,6 @@
 # Skill: Planning
+## Summary
+Plan multi-step tasks with TOOL:PLAN and plan files
 ## When to use
 For non-trivial tasks that involve 3+ distinct steps (multi-file changes,
 multi-stage builds, refactors spanning several components). Skip planning

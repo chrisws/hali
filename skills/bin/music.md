@@ -4,6 +4,8 @@
 
 Build, mix, and play layered music compositions using `TOOL:MUSIC`. Each project holds multiple independent tracks that are mixed together at play time — each with its own volume, pan, and note script.
 
+## Summary
+Build and mix multi-track music with TOOL:MUSIC
 ## When to Use
 
 - User asks to compose, arrange, or layer music
