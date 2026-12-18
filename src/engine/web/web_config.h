@@ -9,9 +9,12 @@
 //
 // Holds the connection parameters for a remote OpenAPI-style
 // inference endpoint (e.g. OpenAI-compatible /v1/chat/completions).
+
 #ifndef WEB_CONFIG_H
 #define WEB_CONFIG_H
+
 #include <string>
+
 struct WebConfig {
   // Base URL of the API server (e.g. "http://localhost:8080/v1")
   std::string base_url;
@@ -47,6 +50,7 @@ struct WebConfig {
     return true;
   }
 };
+
 // Load a web endpoint config from a JSON file.
 // Expected JSON fields: base_url, api_key, model_name, timeout_secs,
 //                       endpoint_path, models_path
@@ -54,6 +58,7 @@ struct WebConfig {
 bool web_config_load(const std::string &json_path,
                      WebConfig &out,
                      std::string &err);
+
 // Load a web endpoint config from environment variables.
 //   HALI_WEB_BASE_URL  - base URL (required)
 //   HALI_WEB_API_KEY   - API key (optional)
@@ -61,4 +66,5 @@ bool web_config_load(const std::string &json_path,
 //   HALI_WEB_TIMEOUT   - timeout in seconds (optional, default 120)
 // Returns true on success; `err` receives a message on failure.
 bool web_config_from_env(WebConfig &out, std::string &err);
+
 #endif // WEB_CONFIG_H

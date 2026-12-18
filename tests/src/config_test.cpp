@@ -676,6 +676,38 @@ static void test_remote_custom_paths() {
   assert(wcfg.models_url() == "https://api.example.com/v1/models");
   cout << "test_remote_custom_paths passed" << endl;
 }
+// Exercises the exit path: save_settings() writes introspect(), and a fresh
+// config must read the remote section back verbatim.
+static void test_remote_save_roundtrip() {
+  const string sandbox = "/tmp/hali_test_remote_save";
+  HaliConfig cfg;
+  cfg.sandbox_ = sandbox;
+  cfg.remote_enabled_ = true;
+  cfg.remote_base_url_ = "http://localhost:11434/v1";
+  cfg.remote_api_key_ = "secret";
+  cfg.remote_model_ = "remote-model";
+  cfg.remote_timeout_secs_ = 45;
+  cfg.remote_endpoint_path_ = "/v1/chat";
+  cfg.remote_models_path_ = "/v1/models";
+  assert(cfg.save_settings());
+  HaliConfig reloaded;
+  reloaded.sandbox_ = sandbox;
+  reloaded.load_settings();
+  assert(reloaded.remote_enabled_ == true);
+  assert(reloaded.remote_base_url_ == "http://localhost:11434/v1");
+  assert(reloaded.remote_api_key_ == "secret");
+  assert(reloaded.remote_model_ == "remote-model");
+  assert(reloaded.remote_timeout_secs_ == 45);
+  assert(reloaded.remote_endpoint_path_ == "/v1/chat");
+  assert(reloaded.remote_models_path_ == "/v1/models");
+  WebConfig wcfg = reloaded.remote_config();
+  string err;
+  assert(wcfg.validate(err));
+  assert(wcfg.completions_url() == "http://localhost:11434/v1/v1/chat");
+  std::error_code ec;
+  std::filesystem::remove_all(sandbox, ec);
+  cout << "test_remote_save_roundtrip passed" << endl;
+}
 void config_test() {
   cout << "=== Config Tests (plan 12) ===\n\n";
   test_session_key();
@@ -706,5 +738,6 @@ void config_test() {
   test_remote_defaults();
   test_remote_load();
   test_remote_custom_paths();
+  test_remote_save_roundtrip();
   cout << "\nAll config tests passed!\n" << endl;
 }

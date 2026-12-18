@@ -486,6 +486,14 @@ std::string HaliConfig::prompt_core() const {
     "HALI_END_TOOL\n\n"
 
 
+    "### The session key is mandatory\n"
+    "EVERY tool call MUST begin with the session key. A call that omits it is\n"
+    "never executed - it is echoed as plain text and you receive no result.\n"
+    "Correct:   " + session_key_ + "TOOL:READ src/main.cpp\n"
+    "Wrong:     TOOL:READ src/main.cpp              (no session key - silently dropped)\n"
+    "Wrong:     XML-wrapped function call           (not supported)\n"
+    "Before emitting a call, verify it starts with the session key and that\n"
+    "HALI_END_TOOL is on the following line. If not, do not emit it.\n\n"
     "## Available Tools\n"
     "  TOOL:LIST   [dir]          list files (default: sandbox root)\n"
     "  TOOL:READ   <file>         read file contents (max 32 KB; use --lines=<start>,<end> for ranges)\n"
@@ -542,6 +550,7 @@ std::string HaliConfig::prompt_core() const {
     "- Never add commentary before or after HALI_END_TOOL\n"
     "- Only use one tool at a time, step by step\n"
     "- Never access files outside the sandbox\n"
+    "- Every tool call MUST begin with the session key - omitting it drops the call\n"
     "- Never emit a session key or call-syntax literal in prose or thinking\n"
     "- Use TOOL:PERMISSION before destructive or irreversible operations\n"
     "- Do NOT hallucinate file contents\n"
@@ -875,6 +884,7 @@ std::string HaliConfig::introspect() const {
   auto web = root.get_child("web");
   web.set_bool("enabled", web_enabled_);
   web.set_int("port", web_port_);
+
   // remote
   auto remote = root.get_child("remote");
   remote.set_bool("enabled", remote_enabled_);

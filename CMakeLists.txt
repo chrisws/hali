@@ -186,9 +186,19 @@ set_target_properties(hali PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
 
+find_package(CURL REQUIRED)
+target_link_libraries(hali PRIVATE CURL::libcurl)
+
 # -----------------------------
 # Engine selection (llama)
 # -----------------------------
 set(HALI_ENGINE "llama" CACHE STRING "Inference engine: llama")
 set_property(CACHE HALI_ENGINE PROPERTY STRINGS llama)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/llama.cmake)
+
+# Web endpoint engine (always compiled, selected at runtime)
+target_sources(hali PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_engine.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_config.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_http.cpp
+)

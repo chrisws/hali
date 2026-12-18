@@ -8,6 +8,7 @@
 #include "web_http.h"
 #include <cstring>
 #include <sstream>
+
 namespace webhttp {
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -18,6 +19,7 @@ struct StreamCtx {
   std::string buffer;
   bool aborted = false;
 };
+
 size_t write_callback(char *data, size_t size, size_t nmemb, void *userp) {
   StreamCtx *ctx = static_cast<StreamCtx *>(userp);
   size_t total = size * nmemb;
@@ -54,11 +56,13 @@ size_t write_callback(char *data, size_t size, size_t nmemb, void *userp) {
   }
   return total;
 }
+
 size_t write_body_callback(char *data, size_t size, size_t nmemb, void *userp) {
   std::string *body = static_cast<std::string *>(userp);
   body->append(data, size * nmemb);
   return size * nmemb;
 }
+
 CURL *make_curl(int timeout_secs) {
   CURL *curl = curl_easy_init();
   if (!curl) {
@@ -70,6 +74,7 @@ CURL *make_curl(int timeout_secs) {
   curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
   return curl;
 }
+
 void set_headers(CURL *curl, const std::vector<std::string> &headers) {
   struct curl_slist *header_list = nullptr;
   for (const auto &h : headers) {
@@ -81,15 +86,18 @@ void set_headers(CURL *curl, const std::vector<std::string> &headers) {
   }
 }
 } // anonymous namespace
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 void init() {
   curl_global_init(CURL_GLOBAL_DEFAULT);
 }
+
 void close() {
   curl_global_cleanup();
 }
+
 HttpResponse post(const std::string &url,
                   const std::string &body,
                   const std::vector<std::string> &headers,
@@ -116,11 +124,12 @@ HttpResponse post(const std::string &url,
   curl_easy_cleanup(curl);
   return resp;
 }
+
 int post_stream(const std::string &url,
-               const std::string &body,
-               const std::vector<std::string> &headers,
-               int timeout_secs,
-               StreamCb on_line) {
+                const std::string &body,
+                const std::vector<std::string> &headers,
+                int timeout_secs,
+                StreamCb on_line) {
   CURL *curl = make_curl(timeout_secs);
   if (!curl) {
     return 0;
@@ -145,9 +154,10 @@ int post_stream(const std::string &url,
   curl_easy_cleanup(curl);
   return static_cast<int>(status);
 }
+
 HttpResponse get(const std::string &url,
-                const std::vector<std::string> &headers,
-                int timeout_secs) {
+                 const std::vector<std::string> &headers,
+                 int timeout_secs) {
   HttpResponse resp;
   CURL *curl = make_curl(timeout_secs);
   if (!curl) {

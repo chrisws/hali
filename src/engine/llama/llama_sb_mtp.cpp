@@ -41,7 +41,7 @@ void Llama::mtp_init(const LlamaLoad &load) {
     _mtp.spec_params.speculative.draft.p_min = load.mtp_p_min;
     _mtp.spec_params.speculative.draft.ctx_tgt = _ctx;
     _mtp.spec_params.n_batch  = load.n_batch;   // must be >= your largest process() batch
-    _mtp.spec_params.n_ubatch = load.n_batch;
+    _mtp.spec_params.n_ubatch = load.n_ubatch;  // match main ctx ubatch for efficient small batches
     _mtp.spec_params.n_outputs_max = _mtp.spec_params.n_outputs_max_per_seq = load.mtp_n_max + 1;
     _mtp.spec_params.speculative.draft.backend_sampling = true;  // draft top-k on GPU
     _mtp.spec_init = common_speculative_init_from_params(_mtp.spec_params, _model, _ctx);

@@ -11,10 +11,12 @@
 #include "util/logging.h"
 #include <sstream>
 #include <algorithm>
+
 // ---------------------------------------------------------------------------
 // Construction / destruction
 // ---------------------------------------------------------------------------
 WebEngine::WebEngine() = default;
+
 WebEngine::WebEngine(WebEngine &&other) noexcept
   : _config(std::move(other._config))
   , _config_loaded(other._config_loaded)
@@ -37,11 +39,13 @@ WebEngine::WebEngine(WebEngine &&other) noexcept
   other._gen_active = false;
   other._finished = false;
 }
+
 WebEngine::~WebEngine() = default;
 void WebEngine::set_config(const WebConfig &config) {
   _config = config;
   _config_loaded = true;
 }
+
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
@@ -76,6 +80,7 @@ bool WebEngine::load_model(const ModelLoad &load) {
             _config.base_url.c_str(), _config.model_name.c_str());
   return true;
 }
+
 void WebEngine::reset() {
   _messages.clear();
   _tokens_generated = 0;
@@ -85,9 +90,11 @@ void WebEngine::reset() {
   _stream_idx = 0;
   set_error("");
 }
+
 const char *WebEngine::last_error() const {
   return _last_error.c_str();
 }
+
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
@@ -105,6 +112,7 @@ void WebEngine::set_penalty_present(float) {}
 void WebEngine::set_penalty_last_n(int32_t) {}
 void WebEngine::set_seed(unsigned int v) { _seed = static_cast<int>(v); }
 void WebEngine::set_log_level(int level) { _log_level = level; }
+
 // ---------------------------------------------------------------------------
 // Generation
 // ---------------------------------------------------------------------------
@@ -128,6 +136,7 @@ bool WebEngine::add_message(ModelIter &iter, const string &role,
   }
   return true;
 }
+
 string WebEngine::next(ModelIter &iter) {
   if (_finished || _stream_idx >= _stream_buffer.size()) {
     _finished = true;
@@ -138,6 +147,7 @@ string WebEngine::next(ModelIter &iter) {
   _tokens_generated++;
   return chunk;
 }
+
 // ---------------------------------------------------------------------------
 // Memory (not applicable for remote engines)
 // ---------------------------------------------------------------------------
@@ -156,18 +166,22 @@ ModelMemoryInfo WebEngine::memory_info() const {
   info.advice = "remote endpoint - no local memory info";
   return info;
 }
+
 float WebEngine::memory_kv_percent() const {
   return 0.0f;
 }
+
 bool WebEngine::is_memory_flush() const {
   return false;
 }
+
 // ---------------------------------------------------------------------------
 // Private helpers
 // ---------------------------------------------------------------------------
 void WebEngine::set_error(const string &msg) {
   _last_error = msg;
 }
+
 string WebEngine::build_request_body(bool stream) const {
   json::JsonMutDoc doc;
   yyjson_mut_doc *raw = yyjson_mut_doc_new(nullptr);
@@ -203,6 +217,7 @@ string WebEngine::build_request_body(bool stream) const {
   }
   return doc.to_string(json::WriteFlag::Compact);
 }
+
 bool WebEngine::send_stream_request(ModelIter &iter) {
   string body = build_request_body(true);
   vector<string> headers = {
@@ -262,6 +277,7 @@ bool WebEngine::send_stream_request(ModelIter &iter) {
   }
   return true;
 }
+
 bool WebEngine::send_blocking_request(ModelIter &iter) {
   string body = build_request_body(false);
   vector<string> headers = {
