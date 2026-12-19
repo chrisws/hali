@@ -7,6 +7,7 @@
 //
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -401,7 +402,7 @@ void Tui::redraw_input() const {
       }
     }
     ncplane_set_channels(inputpl_, inp_ch(140, 140, 180));
-    ncplane_putstr_yx(inputpl_, 1, 2, thinking_phrase_.c_str());
+    ncplane_putstr_yx(inputpl_, 1, 2, phrase_rotator_.text().c_str());
   } else {
     // gradient border
     for (int col = 0; col < term_cols_; ++col) {
@@ -469,9 +470,8 @@ void Tui::redraw_all() {
 
 void Tui::tick_spinner() {
   ++spinner_frame_;
-  if (thinking_ && spinner_frame_ % 20 == 0) {
-    // Cycle the phrase periodically so themed terms appear more often.
-    thinking_phrase_ = theme::thinking_phrase(thinking_theme_);
+  if (thinking_) {
+    phrase_rotator_.update();
   }
   redraw_header();
   redraw_input();
@@ -481,8 +481,7 @@ void Tui::tick_spinner() {
 void Tui::set_thinking(bool on, theme::Theme t) {
   thinking_ = on;
   if (on) {
-    thinking_theme_ = t;
-    thinking_phrase_ = theme::thinking_phrase(t);
+    phrase_rotator_.set_theme(t);
   } else {
     spinner_frame_ = 0;
   }

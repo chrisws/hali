@@ -100,4 +100,25 @@ std::string thinking_phrase(Theme t) {
   return items[std::rand() % count];
 }
 
+PhraseRotator::PhraseRotator(Theme t, std::chrono::seconds interval)
+    : theme_(t)
+    , interval_(interval)
+    , phrase_(thinking_phrase(t))
+    , next_change_(Clock::now() + interval) {
+}
+
+void PhraseRotator::set_theme(Theme t, Clock::time_point now) {
+  theme_ = t;
+  phrase_ = thinking_phrase(t);
+  next_change_ = now + interval_;
+}
+
+const std::string &PhraseRotator::update(Clock::time_point now) {
+  if (now >= next_change_) {
+    phrase_ = thinking_phrase(theme_);
+    next_change_ = now + interval_;
+  }
+  return phrase_;
+}
+
 } // namespace theme

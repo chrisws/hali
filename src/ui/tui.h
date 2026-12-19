@@ -9,6 +9,7 @@
 #ifndef TUI_H
 #define TUI_H
 
+#include <chrono>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -552,8 +553,7 @@ class Tui final: TuiContext {
   // ── thinking spinner ──────────────────────────────────────────────
   bool thinking_;
   int spinner_frame_;
-  std::string thinking_phrase_;
-  theme::Theme thinking_theme_ = theme::Theme::Hali;
+  theme::PhraseRotator phrase_rotator_;
 
   // ── input ─────────────────────────────────────────────────────────
   Input input_;

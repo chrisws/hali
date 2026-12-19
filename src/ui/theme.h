@@ -9,6 +9,7 @@
 #ifndef THEME_H
 #define THEME_H
 
+#include <chrono>
 #include <string>
 
 namespace theme {
@@ -32,6 +33,44 @@ const char *theme_name(Theme t);
  * Key terms are weighted so they appear more often.
  */
 std::string thinking_phrase(Theme t);
+
+/** @brief Default cadence for rotating the thinking phrase. */
+inline constexpr std::chrono::seconds kPhraseInterval{30};
+
+/**
+ * @brief Rotates the thinking phrase on a fixed wall-clock cadence.
+ *
+ * The clock is supplied by the caller so the cadence can be unit tested
+ * without sleeping.
+ */
+class PhraseRotator {
+  public:
+  using Clock = std::chrono::steady_clock;
+
+  explicit PhraseRotator(Theme t = Theme::Hali,
+                         std::chrono::seconds interval = kPhraseInterval);
+
+  /** @brief Switch theme, picking a fresh phrase and restarting the timer. */
+  void set_theme(Theme t, Clock::time_point now = Clock::now());
+
+  /** @brief Rotate once the interval has elapsed; returns the current phrase. */
+  const std::string &update(Clock::time_point now = Clock::now());
+
+  /** @brief The phrase currently on display. */
+  const std::string &text() const { return phrase_; }
+
+  /** @brief The theme whose phrase set is in use. */
+  Theme theme() const { return theme_; }
+
+  /** @brief Elapsed time between phrase changes. */
+  std::chrono::seconds interval() const { return interval_; }
+
+  private:
+  Theme theme_;
+  std::chrono::seconds interval_;
+  std::string phrase_;
+  Clock::time_point next_change_;
+};
 
 } // namespace theme
 
