@@ -1840,6 +1840,81 @@ static void test_search_overlapping_context() {
   cout << "test_search_overlapping_context passed" << endl;
 }
 
+//
+// detect_malformed_tool_call tests
+//
+
+static void test_detect_malformed_tool_call() {
+  const std::string key = "9fb5aa7e";
+  const std::string fn_open = "<" + std::string("function=");
+  const std::string fn_close = "</" + std::string("function>");
+  const std::string param_close = "</" + std::string("parameter>");
+
+  // fn-tag TOOL:READ without session key
+  {
+    std::string buf = fn_open + "TOOL:READ src/core/agent.cpp --lines=120,200\nHALI_END_TOOL";
+    std::string result = detect_malformed_tool_call(buf, key);
+    assert(!result.empty());
+    assert(result.find("malformed") != std::string::npos);
+    assert(result.find(key) != std::string::npos);
+  }
+
+  // fn-tag GIT (no TOOL: prefix) without session key
+  {
+    std::string buf = fn_open + "GIT commit -m \"test message\">\nHALI_END_TOOL";
+    std::string result = detect_malformed_tool_call(buf, key);
+    assert(!result.empty());
+    assert(result.find("malformed") != std::string::npos);
+  }
+
+  // fn-tag READ (no TOOL: prefix) without session key
+  {
+    std::string buf = fn_open + "READ app/src/main/java/com/kibitzer/ui/bb/SectorGrid.kt\nHALI_END_TOOL";
+    std::string result = detect_malformed_tool_call(buf, key);
+    assert(!result.empty());
+    assert(result.find("malformed") != std::string::npos);
+  }
+
+  // Multi-line fn-tag without session key
+  {
+    std::string buf = fn_open + "TOOL:READ>\n.hali/plans/blackwell-conf.md\n"
+                      + param_close + "\n" + fn_close + "\nHALI_END_TOOL";
+    std::string result = detect_malformed_tool_call(buf, key);
+    assert(!result.empty());
+    assert(result.find("malformed") != std::string::npos);
+  }
+
+  // fn-tag WITH session key means normal path handles it
+  {
+    std::string buf = key + fn_open + "TOOL:READ src/core/agent.cpp\nHALI_END_TOOL";
+    std::string result = detect_malformed_tool_call(buf, key);
+    assert(result.empty());
+  }
+
+  // No fn-tag at all
+  {
+    std::string buf = key + "TOOL:READ src/core/agent.cpp\nHALI_END_TOOL";
+    std::string result = detect_malformed_tool_call(buf, key);
+    assert(result.empty());
+  }
+
+  // Empty buffer
+  {
+    std::string buf = "";
+    std::string result = detect_malformed_tool_call(buf, key);
+    assert(result.empty());
+  }
+
+  // fn-tag in prose without HALI_END_TOOL
+  {
+    std::string buf = "Let me read the file:\n" + fn_open + "TOOL:READ somefile.txt";
+    std::string result = detect_malformed_tool_call(buf, key);
+    assert(!result.empty());
+  }
+
+  cout << "test_detect_malformed_tool_call passed" << endl;
+}
+
 // Top-level test entry point
 //
 
@@ -1901,6 +1976,7 @@ void agent_utils_test() {
   RUN_TEST(test_tool_call_sanitizer_sanitize);
   RUN_TEST(test_tool_call_sanitizer_name_and_arg);
   RUN_TEST(test_extract_tool_call_parameter_invoke);
+  RUN_TEST(test_detect_malformed_tool_call);
 
   cout << "\n=== All agent_utils tests completed ===\n";
 }

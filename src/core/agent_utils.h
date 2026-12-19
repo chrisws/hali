@@ -128,6 +128,14 @@ private:
 };
 
 //
+// Detect a malformed tool call: the buffer contains a function-tag wrapper
+// but no session key, meaning the model emitted a tool call in the wrong
+// format. Returns a correction message for the model, or empty string if
+// the buffer is clean.
+//
+std::string detect_malformed_tool_call(const std::string &buffer, const std::string &session_key);
+
+//
 // Shared constants
 //
 inline constexpr const char *SESSION_MD = ".hali/SESSION.md";

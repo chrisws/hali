@@ -246,6 +246,30 @@ void ToolCallSanitizer::sanitize_arg(std::string &arg) {
 }
 
 //
+// Detect a malformed tool call: the buffer contains a function-tag wrapper
+// but no session key. Returns a correction message for the model to retry,
+// or an empty string if the buffer is clean.
+//
+std::string detect_malformed_tool_call(const std::string &buffer, const std::string &session_key) {
+  const std::string fn_tag = "<" + std::string("function=");
+  if (buffer.find(fn_tag) == std::string::npos) {
+    return "";
+  }
+  if (!session_key.empty() && buffer.find(session_key) != std::string::npos) {
+    return "";
+  }
+  std::string msg = "ERROR: malformed tool call detected. ";
+  msg += "You wrapped the call in XML tags and/or omitted the session key. ";
+  msg += "Use exactly this format:\n";
+  if (!session_key.empty()) {
+    msg += session_key;
+  }
+  msg += "TOOL:NAME arg1 arg2\nHALI_END_TOOL\n";
+  msg += "Do NOT wrap tool calls in XML tags. Do NOT omit the session key prefix.";
+  return msg;
+}
+
+//
 // Extract the tool call from a model output buffer.
 // Handles: trailing content after HALI_END_TOOL, multiple tool calls in one buffer.
 //

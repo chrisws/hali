@@ -715,6 +715,23 @@ bool Agent::run_turn(const std::string &user_message) {
         thinker.set_mode(ThinkParser::Init);
         continue;
       }
+    } else {
+      // no session key — check for malformed function-tag tool call
+      auto correction = detect_malformed_tool_call(buffer, cfg_.session_key_);
+      if (!correction.empty()) {
+        log_write(LEVEL_WARNING, "agent",
+                  "malformed tool call detected, requesting correction");
+        turn_tokens += iter_->_tokens_generated;
+        std::string content = std::string("HALI_TOOL_RESULT: ") + correction
+          + memory_info_status();
+        if (!engine_->add_message(*iter_, "tool_result", content)) {
+          tui_.append_line(ICON_ERR + "failed to inject correction: "
+            + engine_->last_error());
+        }
+        buffer.clear();
+        thinker.set_mode(ThinkParser::Init);
+        continue;
+      }
     }
 
     auto pos = buffer.find('\n');
