@@ -271,6 +271,7 @@ void HaliConfig::load_settings() {
     controls.get_bool("disable_save_on_exit", disable_save_on_exit_);
     controls.get_bool("disable_write_validate", disable_write_validate_);
     controls.get_bool("disable_patch_validate", disable_patch_validate_);
+    controls.get_bool("disable_overwrite_validate", disable_overwrite_validate_);
     controls.get_int("val_write_size_warn", val_write_size_warn_);
     controls.get_bool("enabled_backups", enabled_backups_);
   }
@@ -877,6 +878,7 @@ std::string HaliConfig::introspect() const {
   controls.set_bool("disable_save_on_exit", disable_save_on_exit_);
   controls.set_bool("disable_write_validate", disable_write_validate_);
   controls.set_bool("disable_patch_validate", disable_patch_validate_);
+  controls.set_bool("disable_overwrite_validate", disable_overwrite_validate_);
   controls.set_int("val_write_size_warn", val_write_size_warn_);
   controls.set_bool("enabled_backups", enabled_backups_);
 

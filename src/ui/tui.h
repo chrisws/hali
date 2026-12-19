@@ -19,6 +19,7 @@
 #include "engine.h"
 #include "tui_context.h"
 #include "input.h"
+#include "theme.h"
 
 // Theme enum for switching
 enum class ThemeMode {
@@ -393,7 +394,7 @@ class Tui final: TuiContext {
   void poll_mouse_wheel();
   void setup_model(const std::string &model_name, const ModelMemoryInfo &mem, bool thinking);
   void tick_spinner();
-  void set_thinking(bool on);
+  void set_thinking(bool on, theme::Theme t = theme::Theme::Hali);
   void update_usage(float tokens_sec, const ModelMemoryInfo &mem);
   void set_tokens_per_sec(float tokens_per_sec) { tokens_per_sec_ = tokens_per_sec; }
   void set_mode_str(const std::string &s) { mode_str_ = s; }
@@ -458,7 +459,8 @@ class Tui final: TuiContext {
   // Shows a selectable list of items. Returns the selected index,
   // or -1 if the user cancelled (Esc).
   int list_picker(const std::vector<std::string> &items,
-                  const std::string &title_hint = "Select");
+                  const std::string &title_hint = "Select",
+                  int width = 60);
 
   // ── multiline text editor popup ─────────────────────────────────
   // Centered popup with a multiline text editing area.
@@ -551,6 +553,7 @@ class Tui final: TuiContext {
   bool thinking_;
   int spinner_frame_;
   std::string thinking_phrase_;
+  theme::Theme thinking_theme_ = theme::Theme::Hali;
 
   // ── input ─────────────────────────────────────────────────────────
   Input input_;

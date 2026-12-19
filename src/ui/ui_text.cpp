@@ -162,6 +162,7 @@ void settings(Tui &tui, HaliConfig &cfg) {
   tui.append_line(ICON_SYS + "  disable_save_on_exit   : " + bool_str(cfg.disable_save_on_exit_));
   tui.append_line(ICON_SYS + "  disable_write_validate : " + bool_str(cfg.disable_write_validate_));
   tui.append_line(ICON_SYS + "  disable_patch_validate : " + bool_str(cfg.disable_patch_validate_));
+  tui.append_line(ICON_SYS + "  disable_overwrite_val  : " + bool_str(cfg.disable_overwrite_validate_));
   tui.append_line(ICON_SYS + "  write_size_warn        : " + std::to_string(cfg.val_write_size_warn_));
   tui.append_line(ICON_SYS + "  backups                : " + (cfg.enabled_backups_ ? "enabled" : "disabled"));
 

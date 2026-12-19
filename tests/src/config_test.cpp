@@ -371,6 +371,7 @@ static void test_controls_defaults() {
   HaliConfig cfg;
   assert(cfg.disable_write_validate_ == false);
   assert(cfg.disable_patch_validate_ == false);
+  assert(cfg.disable_overwrite_validate_ == false);
   assert(cfg.permission_prompt_ == false);
   assert(cfg.disable_run_ == false);
   assert(cfg.disable_curl_ == false);
@@ -388,6 +389,7 @@ static void test_controls_load() {
     "  \"controls\": {\n"
     "    \"disable_write_validate\": true,\n"
     "    \"disable_patch_validate\": false,\n"
+    "    \"disable_overwrite_validate\": true,\n"
     "    \"permission_prompt\": true,\n"
     "    \"disable_curl\": true,\n"
     "    \"val_write_size_warn\": 8000\n"
@@ -405,6 +407,7 @@ static void test_controls_load() {
 
   assert(cfg.disable_write_validate_ == true);
   assert(cfg.disable_patch_validate_ == false);
+  assert(cfg.disable_overwrite_validate_ == true);
   assert(cfg.permission_prompt_ == true);
   assert(cfg.disable_curl_ == true);
   assert(cfg.val_write_size_warn_ == 8000);
@@ -414,15 +417,17 @@ static void test_controls_load() {
   assert(doc.is_valid());
   auto root = doc.get_root();
   auto controls = root.get_child("controls");
-  bool v1 = false, v2 = false, pp = false, dc = false;
+  bool v1 = false, v2 = false, v3 = false, pp = false, dc = false;
   int wsw = 0;
   assert(controls.get_bool("disable_write_validate", v1));
   assert(controls.get_bool("disable_patch_validate", v2));
+  assert(controls.get_bool("disable_overwrite_validate", v3));
   assert(controls.get_bool("permission_prompt", pp));
   assert(controls.get_bool("disable_curl", dc));
   assert(controls.get_int("val_write_size_warn", wsw));
   assert(v1 == true);
   assert(v2 == false);
+  assert(v3 == true);
   assert(pp == true);
   assert(dc == true);
   assert(wsw == 8000);

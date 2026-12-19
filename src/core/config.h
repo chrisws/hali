@@ -130,6 +130,7 @@ struct HaliConfig {
   // Validation gates (disable validate calls for capable models)
   bool  disable_write_validate_ = false;
   bool  disable_patch_validate_ = false;
+  bool  disable_overwrite_validate_ = false;
   int   val_write_size_warn_ = 1000;
 
   KVCachePreset kv_preset_ = KVCachePreset::Compact;

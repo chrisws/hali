@@ -45,7 +45,7 @@ void Tui::append_lines(const std::vector<std::string> &lines) {
   // no-op in tests
 }
 
-void Tui::set_thinking(bool) {
+void Tui::set_thinking(bool, theme::Theme) {
   // no-op in tests
 }
 
@@ -91,7 +91,8 @@ std::string Tui::file_picker(const std::string &sandbox, const std::string &titl
   return "";
 }
 
-int Tui::list_picker(const std::vector<std::string> &items, const std::string &title_hint) {
+int Tui::list_picker(const std::vector<std::string> &items, const std::string &title_hint,
+                     int width) {
   return -1;
 }
 

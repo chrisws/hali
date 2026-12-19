@@ -213,23 +213,6 @@ void ToolCallSanitizer::strip_artifact_tags(std::string &s) {
       s.erase(pos);
     }
   }
-
-  // Collapse consecutive newlines left behind by tag removal
-  std::string cleaned;
-  cleaned.reserve(s.size());
-  bool prev_nl = false;
-  for (char c : s) {
-    if (c == '\n') {
-      if (!prev_nl) {
-        cleaned += c;
-        prev_nl = true;
-      }
-    } else {
-      cleaned += c;
-      prev_nl = false;
-    }
-  }
-  s = cleaned;
 }
 
 void ToolCallSanitizer::sanitize(std::string &tool) {

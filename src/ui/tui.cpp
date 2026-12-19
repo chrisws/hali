@@ -26,6 +26,7 @@
 
 #include "tui.h"
 #include "icon.h"
+#include "theme.h"
 #include "util/string_utils.h"
 #include "util/logging.h"
 #include "file.h"
@@ -43,6 +44,8 @@ InputEvent::InputEvent(notcurses *nc) {
     notcurses_get_blocking(nc, &in_);
   }
 }
+
+
 
 Tui::Tui()
     : nc_(nullptr)
@@ -466,38 +469,20 @@ void Tui::redraw_all() {
 
 void Tui::tick_spinner() {
   ++spinner_frame_;
+  if (thinking_ && spinner_frame_ % 20 == 0) {
+    // Cycle the phrase periodically so themed terms appear more often.
+    thinking_phrase_ = theme::thinking_phrase(thinking_theme_);
+  }
   redraw_header();
   redraw_input();
   notcurses_render(nc_);
 }
 
-void Tui::set_thinking(bool on) {
+void Tui::set_thinking(bool on, theme::Theme t) {
   thinking_ = on;
   if (on) {
-    static const char *PHRASES[] = {
-      "thinking…",
-      "pondering…",
-      "mulling…",
-      "chewing on that…",
-      "ruminating…",
-      "contemplating…",
-      "deliberating…",
-      "waxing philosophical…",
-      "stroking my digital beard…",
-      "consulting my inner monologue…",
-      "vibing…",
-      "simulating intelligence…",
-      "warming up the neurons…",
-      "aligning the tokens…",
-      "dreaming in vectors…",
-      "brewing thoughts…",
-      "tapping into the latent space…",
-      "meditating on embeddings…",
-      "spinning up synapses…",
-      "cooking up a response…",
-    };
-    static const int N = sizeof(PHRASES) / sizeof(PHRASES[0]);
-    thinking_phrase_ = PHRASES[std::rand() % N];
+    thinking_theme_ = t;
+    thinking_phrase_ = theme::thinking_phrase(t);
   } else {
     spinner_frame_ = 0;
   }
@@ -975,10 +960,11 @@ std::string Tui::file_picker(const std::string &start_dir,
 //   Esc    cancel → returns -1
 //
 int Tui::list_picker(const std::vector<std::string> &items,
-                     const std::string &title_hint) {
+                     const std::string &title_hint,
+                     int width) {
   if (items.empty()) return -1;
 
-  static constexpr int PW = 60;
+  const int PW = width;
   static constexpr int PH = 20;
   int py = std::max(0, (term_rows_ - PH) / 2);
   int px = std::max(0, (term_cols_ - PW) / 2);

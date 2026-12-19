@@ -298,7 +298,7 @@ static void slash_skill(const std::string &rest_in, HaliConfig &,
   std::string rest = rest_in;
   if (rest.empty()) {
     auto items = skill_display_names();
-    int idx = tui.list_picker(items, "Load Skill");
+    int idx = tui.list_picker(items, "Load Skill", 70);
     if (idx < 0) {
       tui.append_line(ICON_SYS + "/skill cancelled.");
       tui.redraw_all();

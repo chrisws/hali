@@ -1,14 +1,14 @@
 {
   "model": {
-    "path": "/home/chrisws/models/Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf",
-    "kv_cache_preset": "balanced",
+    "path": "/home/chrisws/models/Swift-Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+    "kv_cache_preset": "compact",
     "n_ctx": 65536,
     "n_batch": 512,
-    "n_ubatch": 0,
-    "n_gpu_layers": 999,
-    "n_threads": 16,
-    "n_threads_batch": 16,
-    "temperature": 0.2,
+    "n_ubatch": 128,
+    "n_gpu_layers": 99,
+    "n_threads": 5,
+    "n_threads_batch": 5,
+    "temperature": 0.3,
     "top_p": 0.95,
     "min_p": 0.0,
     "top_k": 20,
@@ -17,6 +17,14 @@
     "penalty_present": 0.0,
     "penalty_last_n": 256,
     "offload_kqv": true,
+    "load_mode": "mmap",
+    "lazy_mode": "auto",
+    "moe_cache_mib": 12000,
+    "moe_cache_cpu_share": 0.0,
+    "n_cpu_moe": 0,
+    "hw_upload_bw": 0.0,
+    "hw_cpu_bw": 0.0,
+    "hw_measured": false,
     "rope_scaling": "none",
     "rope_freq_scale": 0.0,
     "thinking": true
@@ -29,44 +37,44 @@
   },
   "mtp": {
     "enabled": true,
-    "n_max": 3,
+    "n_max": 2,
     "n_min": 1,
     "p_min": 0.0,
     "pos_threshold": 0.4,
     "adaptive": true
   },
   "suffix": {
-    "enabled": true,
+    "enabled": false,
     "ngram": 4,
     "max_draft": 2
   },
   "audio": {
     "enabled": true,
     "volume": 0.5,
-    "tool_tick": false,
-    "user_prompt": false,
+    "tool_tick": true,
+    "user_prompt": true,
     "enable_multi_track": false,
     "theme": "stargate"
   },
   "mcp": {
-    "host": "",
-    "port": 0,
+    "host": "localhost",
+    "port": 64342,
     "filter": []
   },
   "logging": {
     "level": "1",
     "file": "",
     "filter": "",
-    "erase": false
+    "erase": true
   },
   "controls": {
     "permission_prompt": false,
-    "disable_run": false,
+    "disable_run": true,
     "disable_curl": false,
     "disable_move": false,
     "disable_save_on_exit": false,
-    "disable_write_validate": false,
-    "disable_patch_validate": false,
+    "disable_write_validate": true,
+    "disable_patch_validate": true,
     "val_write_size_warn": 1000,
     "enabled_backups": false
   },
@@ -74,8 +82,23 @@
     "enabled": false,
     "port": 8080
   },
+  "remote": {
+    "enabled": false,
+    "base_url": "",
+    "api_key": "",
+    "model": "",
+    "timeout_secs": 120,
+    "endpoint_path": "/chat/completions",
+    "models_path": "/models"
+  },
+  "tools": {
+    "adb": "/usr/bin/adb"
+  },
   "extra_dirs": [
-    "/home/chrisws/models"
+    "/home/chrisws/models",
+    "/usr/local/include/notcurses",
+    "/home/chrisws/src/kibitzer/kibitzer-mobile",
+    "/home/chrisws/github/gguf-radar"
   ],
   "knowledge_files": []
 }

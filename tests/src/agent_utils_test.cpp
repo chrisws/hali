@@ -1715,6 +1715,13 @@ static void test_tool_call_sanitizer_sanitize() {
     assert(ToolCallSanitizer::sanitize_name("prefix <function=TOOL:LIST>") == "TOOL:LIST");
   }
 
+  // Regression: blank lines inside a patch body must survive sanitize()
+  {
+    std::string s = "TOOL:PATCH f.cpp\n<<<<<<< OLD\nvoid f() {\n\n  g();\n}\n=======\nvoid f() {\n\n  h();\n}\n>>>>>>> NEW";
+    ToolCallSanitizer::sanitize(s);
+    assert(s.find("\n\n") != std::string::npos);
+    assert(s == "TOOL:PATCH f.cpp\n<<<<<<< OLD\nvoid f() {\n\n  g();\n}\n=======\nvoid f() {\n\n  h();\n}\n>>>>>>> NEW");
+  }
   cout << "test_tool_call_sanitizer_sanitize passed" << endl;
 }
 

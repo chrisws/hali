@@ -36,6 +36,7 @@
 #include "tools/planner.h"
 #include "util/string_utils.h"
 #include "ui/tui.h"
+#include "ui/theme.h"
 #include "tools/usage_log.h"
 #include "ui/webview.h"
 
@@ -617,7 +618,7 @@ bool Agent::run_turn(const std::string &user_message) {
   turn_.reset();
   knowledge_.reset_cache();
   last_response_.clear();
-  tui_.set_thinking(true);
+  tui_.set_thinking(true, theme::theme_from_string(cfg_.audio_theme_));
   if (!engine_->add_message(*iter_, "user", effective_message)) {
     tui_.set_thinking(false);
     if (!handle_memory_flush()) {
