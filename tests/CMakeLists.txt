@@ -127,6 +127,7 @@ add_executable(hali_tests
   src/zim_util_test.cpp
   src/knowledge_test.cpp
   src/tui_progress_test.cpp
+  src/theme_test.cpp
   src/gui_test.cpp
   src/llama_iter_test.cpp
   src/line_edit_test.cpp
@@ -140,6 +141,7 @@ add_executable(hali_tests
   src/patch_test.cpp
   src/skills_generated_test.cpp
   src/web_config_test.cpp
+  src/web_http_test.cpp
   src/web_engine_test.cpp
   src/main.cpp
 )

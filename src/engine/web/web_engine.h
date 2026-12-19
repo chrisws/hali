@@ -96,5 +96,10 @@ private:
   // Streaming buffer: remaining chunks from the current response.
   vector<string> _stream_buffer;
   size_t _stream_idx = 0;
+  // Diagnostics for the current stream: the first raw SSE payload seen and
+  // the count of lines that could not be parsed. Used to explain an empty
+  // response instead of failing silently.
+  string _first_raw_line;
+  int    _skipped_lines = 0;
 };
 #endif // WEB_ENGINE_H

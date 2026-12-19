@@ -11,6 +11,35 @@
 
 namespace webhttp {
 // ---------------------------------------------------------------------------
+// SSE line parsing (pure, testable)
+// ---------------------------------------------------------------------------
+SseEvent parse_sse_line(const std::string &line, std::string &payload) {
+  payload.clear();
+  if (line.empty()) {
+    return SseEvent::Ignore;
+  }
+  // A leading colon marks an SSE comment (": keep-alive", ": heartbeat").
+  if (line[0] == ':') {
+    return SseEvent::Ignore;
+  }
+  const std::string prefix = "data:";
+  if (line.compare(0, prefix.size(), prefix) != 0) {
+    // event:, id:, retry:, or any other field - not a data payload.
+    return SseEvent::Ignore;
+  }
+  std::string value = line.substr(prefix.size());
+  // The SSE spec removes a single leading space after the colon.
+  if (!value.empty() && value[0] == ' ') {
+    value.erase(0, 1);
+  }
+  if (value == "[DONE]") {
+    return SseEvent::Done;
+  }
+  payload = value;
+  return SseEvent::Data;
+}
+
+// ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
 namespace {
@@ -36,23 +65,20 @@ size_t write_callback(char *data, size_t size, size_t nmemb, void *userp) {
     if (!line.empty() && line.back() == '\r') {
       line.pop_back();
     }
-    // Skip empty lines
-    if (line.empty()) {
-      continue;
-    }
-    // SSE format: "data: <json>" or "data: [DONE]"
-    if (line.rfind("data: ", 0) == 0) {
-      std::string payload = line.substr(6);
-      if (payload == "[DONE]") {
+    std::string payload;
+    switch (parse_sse_line(line, payload)) {
+      case SseEvent::Done:
         ctx->aborted = true;
+        return total;
+      case SseEvent::Data:
+        if (!ctx->on_line(payload)) {
+          ctx->aborted = true;
+          return total;
+        }
         break;
-      }
-      if (!ctx->on_line(payload)) {
-        ctx->aborted = true;
+      case SseEvent::Ignore:
         break;
-      }
     }
-    // Ignore other SSE fields (event:, id:, retry:, comments)
   }
   return total;
 }

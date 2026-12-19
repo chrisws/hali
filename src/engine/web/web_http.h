@@ -21,6 +21,17 @@ namespace webhttp {
 // The line content is the JSON payload (without "data: " prefix).
 // Return false to abort the stream.
 using StreamCb = std::function<bool(const std::string &line)>;
+// Classification of a single Server-Sent Events line.
+enum class SseEvent {
+  Ignore,  // blank, comment (":..."), or a field we do not act on (event:, id:, retry:)
+  Data,    // a data payload; `payload` receives the text after the "data:" field
+  Done     // the "[DONE]" sentinel that ends the stream
+};
+// Parse one SSE line (already stripped of its trailing \r and \n).
+// Per the SSE spec the space after "data:" is optional, so both
+// "data: {...}" and "data:{...}" are accepted; a single leading space is
+// removed from the value. Pure function - exposed for unit testing.
+SseEvent parse_sse_line(const std::string &line, std::string &payload);
 // Result of an HTTP request.
 struct HttpResponse {
   int status_code = 0;

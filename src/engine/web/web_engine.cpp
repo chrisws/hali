@@ -12,6 +12,30 @@
 #include <sstream>
 #include <algorithm>
 
+namespace {
+// Extract the text increment from one streamed choice. Streaming dialects put
+// the increment under "delta"; some servers use "message". Reasoning models may
+// emit "reasoning_content" instead of "content". Returns "" when the choice
+// carries no usable text.
+string choice_text(const json::JsonValue &choice) {
+  for (const char *key : {"delta", "message"}) {
+    json::JsonValue part = choice.get_child(key);
+    if (!part.is_valid()) {
+      continue;
+    }
+    string content;
+    if (part.get_str("content", content) && !content.empty()) {
+      return content;
+    }
+    string reasoning;
+    if (part.get_str("reasoning_content", reasoning) && !reasoning.empty()) {
+      return reasoning;
+    }
+  }
+  return "";
+}
+} // anonymous namespace
+
 // ---------------------------------------------------------------------------
 // Construction / destruction
 // ---------------------------------------------------------------------------
@@ -230,36 +254,50 @@ bool WebEngine::send_stream_request(ModelIter &iter) {
   // Collect streamed chunks into _stream_buffer.
   _stream_buffer.clear();
   _stream_idx = 0;
+  _first_raw_line.clear();
+  _skipped_lines = 0;
   int status = webhttp::post_stream(
     _config.completions_url(),
     body,
     headers,
     _config.timeout_secs,
     [this](const string &line) -> bool {
+      // Record the first payload so an empty response can be explained.
+      if (_first_raw_line.empty()) {
+        _first_raw_line = line;
+      }
       // Parse the SSE JSON payload.
       json::JsonDoc doc = json::parse(line);
       if (!doc.is_valid()) {
+        _skipped_lines++;
         return true; // skip malformed lines
       }
       json::JsonValue root = doc.get_root();
+      // A server may report a failure inside an already-sent 200 response.
+      json::JsonValue err = root.get_child("error");
+      if (err.is_valid()) {
+        string msg;
+        if (err.get_str("message", msg) && !msg.empty()) {
+          set_error("server error: " + msg);
+        } else {
+          set_error("server error in stream");
+        }
+        return false;
+      }
       json::JsonValue choices = root.get_child("choices");
       if (!choices.is_arr()) {
+        _skipped_lines++;
         return true;
       }
       vector<json::JsonValue> arr;
       choices.get_array(arr);
       if (arr.empty()) {
+        _skipped_lines++;
         return true;
       }
-      json::JsonValue delta = arr[0].get_child("delta");
-      if (!delta.is_valid()) {
-        return true;
-      }
-      string content;
-      if (delta.get_str("content", content)) {
-        if (!content.empty()) {
-          _stream_buffer.push_back(content);
-        }
+      string content = choice_text(arr[0]);
+      if (!content.empty()) {
+        _stream_buffer.push_back(content);
       }
       return true;
     });
@@ -272,7 +310,14 @@ bool WebEngine::send_stream_request(ModelIter &iter) {
     return false;
   }
   if (_stream_buffer.empty()) {
-    set_error("empty response from server");
+    // Explain why nothing usable arrived instead of failing silently.
+    log_write(LEVEL_WARNING, "web",
+              "empty stream: status=%d skipped=%d first='%s' err='%s'",
+              status, _skipped_lines, _first_raw_line.c_str(),
+              _last_error.c_str());
+    if (_last_error.empty()) {
+      set_error("empty response from server");
+    }
     return false;
   }
   return true;
@@ -317,9 +362,8 @@ bool WebEngine::send_blocking_request(ModelIter &iter) {
     set_error("empty choices array");
     return false;
   }
-  json::JsonValue message = arr[0].get_child("message");
-  string content;
-  if (message.get_str("content", content)) {
+  string content = choice_text(arr[0]);
+  if (!content.empty()) {
     _stream_buffer.push_back(content);
   }
   _stream_idx = 0;

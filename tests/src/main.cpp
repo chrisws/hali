@@ -115,6 +115,7 @@ void patch_test();
 void run_web_config_tests();
 void skills_generated_test();
 void run_web_engine_tests();
+void run_web_http_tests();
 
 int main() {
   log_open_console();
@@ -163,6 +164,7 @@ int main() {
   run_htp_test("model_tune", model_tune_test);
   run_htp_test("web_config", run_web_config_tests);
   run_htp_test("web_engine", run_web_engine_tests);
+  run_htp_test("web_http", run_web_http_tests);
   run_htp_test("patch", patch_test);
   run_htp_test("skills_generated", skills_generated_test);
 
