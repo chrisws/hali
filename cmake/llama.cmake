@@ -79,6 +79,29 @@ else()
 endif()
 
 # -----------------------------
+# FlashAttention KV quantisations
+#
+# INVARIANT: this list must cover every KVCachePreset dispatched in
+# src/engine/llama/llama_sb.cpp. hali only ever sets symmetric pairs -
+# F16 -> f16-f16, Balanced -> q8_0-q8_0, Compact -> q4_0-q4_0 - and
+# f16-f16 is compiled unconditionally by ggml/cmake/common.cmake, so the rest of
+# the upstream list is dead weight that only slows the build.
+#
+# The failure mode is silent, not a build error: an uncompiled pair makes the
+# vector kernel return nullptr and ggml converts K and V to f16 at runtime
+# (ggml/src/ggml-cuda/fattn.cu), logging a single warning. That is a 3.57x KV
+# blowup against a budget model_tune.cpp has already committed to, so adding a
+# fourth preset without adding its pair here degrades performance quietly.
+#
+# Do not "support" the removed pairs by adding them back: bf16 and f8_e4m3 are
+# vector dequantise-then-FMA kernels, not tensor-core kernels, so they buy no
+# compute throughput. bf16 is the same 2.0 bytes/elem as f16 with fewer
+# mantissa bits, and f8_e4m3 is 1.0 against q8_0's 1.06 with 3 mantissa bits -
+# both strictly dominated by presets hali already has.
+# -----------------------------
+set(GGML_CUDA_FA_QUANTS "q4_0-q4_0;q8_0-q8_0" CACHE STRING "" FORCE)
+
+# -----------------------------
 # llama.cpp / ggml
 # -----------------------------
 add_subdirectory(${LLAMA_DIR}/ggml)

@@ -133,14 +133,15 @@ static void test_compute_all_experts_fit() {
 }
 //
 // Cache capped by VRAM rather than by the 30% target.
-// 4 GiB VRAM, 2 GiB non-expert, 12 GiB experts.
-//   room1 with KV(48,8192)=430 -> 1106 MiB, floored to a block -> 1088 MiB
+// 4 GiB VRAM, 2 GiB non-expert, 12 GiB experts. The derived reserve for 4 GiB
+// is the 256 MiB floor, not the old fixed 512 MiB.
+//   room1 with KV(48,8192)=430 -> 1362 MiB, floored to a block -> 1344 MiB
 //
 static void test_compute_moe_vram_capped() {
   auto tensors = moe_tensors(48, 2048, 12288);
   uint64_t vram = 4096ULL * MiB;
   auto rec = model_tune::compute(tensors, vram);
-  assert(rec.moe_cache_mib == 1088);
+  assert(rec.moe_cache_mib == 1344);
   assert(rec.n_ctx == 8192);
   assert(rec.n_gpu_layers == 99);
   cout << "test_compute_moe_vram_capped passed" << endl;
@@ -201,14 +202,17 @@ static void test_cpu_share_ladder() {
 //
 // KV estimate must scale with context and preset, not sit at a flat 2 GiB.
 //
-// The comparison needs n_ctx pinned. A heavier preset costs more per token, so
-// with room to spare it simply picks a smaller context and the two estimates
-// stop being comparable. Dense weights with tight VRAM force every preset down
-// to the smallest candidate, which holds n_ctx at 8192 for both.
+// The comparison needs n_ctx pinned, and the window is narrow. F16 costs 3.57x
+// Compact per token, so any context F16 can afford Compact can afford too; the
+// only way both land on 8192 is for Compact to fit 8192 but not 16384 while F16
+// fails every candidate and falls back to the floor. With 2 GiB of dense weights
+// and the 256 MiB reserve that floor is 3072 MiB of VRAM:
+//   Compact 8192 needs 2048 + 256 + 430 = 2734, Compact 16384 needs 3164.
+//   F16 8192 needs 3840, so nothing fits and pick_ctx returns 8192.
 //
 static void test_kv_estimate_scales() {
   auto tensors = dense_tensors(48, 2048);
-  uint64_t vram = 4096ULL * MiB;
+  uint64_t vram = 3072ULL * MiB;
   model_tune::HardwareProfile hw;
   auto compact = model_tune::compute(tensors, vram, hw, KVCachePreset::Compact);
   auto f16 = model_tune::compute(tensors, vram, hw, KVCachePreset::F16);
@@ -360,6 +364,69 @@ static void test_tune_staged_failure_report() {
   assert(report == "untouched");
   cout << "test_tune_staged_failure_report passed" << endl;
 }
+//
+// The derived reserve must agree with an explicit override of the same value,
+// and an override large enough to swallow the card must zero the cache.
+//
+// 4 GiB of VRAM derives the 256 MiB floor, so the two profiles have to produce
+// identical numbers. An 8 GiB reserve on a 4 GiB card leaves nothing for the
+// cache, which is the cliff the derivation exists to avoid.
+//
+static void test_reserve_scales() {
+  auto tensors = moe_tensors(48, 2048, 12288);
+  uint64_t vram = 4096ULL * MiB;
+  model_tune::HardwareProfile derived;
+  model_tune::HardwareProfile explicit256;
+  explicit256.compute_reserve_mib = 256;
+  model_tune::HardwareProfile huge;
+  huge.compute_reserve_mib = 8192;
+  auto a = model_tune::compute(tensors, vram, derived);
+  auto b = model_tune::compute(tensors, vram, explicit256);
+  assert(a.moe_cache_mib == b.moe_cache_mib);
+  assert(a.n_ctx == b.n_ctx);
+  assert(a.kv_bytes == b.kv_bytes);
+  assert(a.moe_cache_mib == 1344);
+  auto c = model_tune::compute(tensors, vram, huge);
+  assert(c.moe_cache_mib == 0);
+  cout << "test_reserve_scales passed" << endl;
+}
+//
+// Batch ladder: the room left after weights, cache and KV decides the logical
+// and physical batch. hali's config default of 512 is four times smaller on the
+// logical batch than upstream, which costs scheduler round-trips on long
+// prompts because llama_sb.cpp chunks by llama_n_batch().
+//
+static void test_batch_ladder() {
+  // 512 MiB of dense weights on 16 GiB: 93% of the card is free.
+  auto roomy = model_tune::compute(dense_tensors(4, 512), 16384ULL * MiB);
+  assert(roomy.n_batch == 2048);
+  assert(roomy.n_ubatch == 1024);
+  // 3 GiB of dense weights on 4 GiB: 14% free, the middle rung.
+  auto tight = model_tune::compute(dense_tensors(48, 3072), 4096ULL * MiB);
+  assert(tight.n_batch == 1024);
+  assert(tight.n_ubatch == 512);
+  cout << "test_batch_ladder passed" << endl;
+}
+//
+// apply() carries the batch recommendation into the config, and a zero
+// recommendation leaves the config alone.
+//
+static void test_apply_batch() {
+  HaliConfig cfg;
+  model_tune::Recommendation rec;
+  rec.n_batch = 2048;
+  rec.n_ubatch = 1024;
+  model_tune::apply(cfg, rec);
+  assert(cfg.n_batch_ == 2048);
+  assert(cfg.n_ubatch_ == 1024);
+  // Zero means "no advice", so neither field is touched.
+  HaliConfig fresh;
+  model_tune::Recommendation silent;
+  model_tune::apply(fresh, silent);
+  assert(fresh.n_batch_ == 512);
+  assert(fresh.n_ubatch_ == 0);
+  cout << "test_apply_batch passed" << endl;
+}
 void model_tune_test() {
   test_compute_no_experts();
   test_compute_moe_cache();
@@ -370,6 +437,9 @@ void model_tune_test() {
   test_cpu_share_ladder();
   test_kv_estimate_scales();
   test_compute_reserve_applied();
+  test_reserve_scales();
+  test_batch_ladder();
+  test_apply_batch();
   test_moe_layout_regex();
   test_expert_counting();
   test_format_report_clean();

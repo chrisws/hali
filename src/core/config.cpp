@@ -535,7 +535,6 @@ std::string HaliConfig::prompt_core() const {
     p += "  TOOL:MOVE   <source> <destination>  move/rename a file or directory\n";
   }
   p += "\n"
-
     "## Tool Decision Rules\n"
     "Use tools ONLY if:\n"
     "- The user explicitly references files or the project, OR\n"

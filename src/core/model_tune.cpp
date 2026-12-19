@@ -129,6 +129,47 @@ static int cache_mib_for(size_t expert_bytes, size_t room) {
 }
 
 //
+// Compute reserve in MiB: buffers absent from the weight total (activations,
+// logits, cuBLAS workspace, CUDA graph pools). They grow with the context and
+// batch we choose, and larger cards run larger contexts, so the reserve scales
+// with VRAM rather than sitting at a fixed guess. Clamped so a small card keeps
+// a floor and a large one does not hoard. On a 16 GiB card this lands on the
+// 512 MiB the tuner used before, so dense paths are unchanged.
+//
+static size_t reserve_mib(std::uint64_t vram_bytes) {
+  const size_t vram_mib = static_cast<size_t>(vram_bytes / kMiB);
+  return std::clamp(vram_mib / 32, size_t(256), size_t(1024));
+}
+
+//
+// Logical and physical batch from the headroom fraction left after weights,
+// cache, KV and reserve. Upstream defaults are 2048/512; hali's config default
+// of 512 is four times smaller on the logical batch, which costs scheduler
+// round-trips on long prompts because llama_sb.cpp chunks by llama_n_batch().
+// A heuristic only - preflight() is the authority on whether it fits.
+//
+static void pick_batch(size_t room, std::uint64_t vram_bytes, int &n_batch,
+                       int &n_ubatch) {
+  if (vram_bytes == 0) {
+    n_batch = 512;
+    n_ubatch = 512;
+    return;
+  }
+  const double frac =
+      static_cast<double>(room) / static_cast<double>(vram_bytes);
+  if (frac >= 0.25) {
+    n_batch = 2048;
+    n_ubatch = 1024;
+  } else if (frac >= 0.10) {
+    n_batch = 1024;
+    n_ubatch = 512;
+  } else {
+    n_batch = 512;
+    n_ubatch = 512;
+  }
+}
+
+//
 // CPU share from the bandwidth ratio, chosen from a conservative ladder.
 //
 // The previous version returned 0.9 for any ratio above 2.0. moe-cache-tune.py
@@ -171,7 +212,9 @@ Recommendation compute(const std::vector<GgufTensorInfo> &tensors,
   }
   const size_t non_expert_bytes = total_bytes - expert_bytes;
   const int layer_count = count_layers(tensors);
-  const size_t reserve = hw.compute_reserve_mib * kMiB;
+  const size_t reserve = (hw.compute_reserve_mib > 0)
+                             ? hw.compute_reserve_mib * kMiB
+                             : reserve_mib(vram_bytes) * kMiB;
   rec.expert_bytes = expert_bytes;
   rec.non_expert_bytes = non_expert_bytes;
   rec.layer_count = layer_count;
@@ -233,6 +276,10 @@ Recommendation compute(const std::vector<GgufTensorInfo> &tensors,
   }
   // n_cpu_moe stays 0: the engine only logs it, the buffer-type override that
   // puts experts in host memory is driven by moe_cache_size alone.
+  // Batch sizing reads the room left once weights, cache, KV and reserve are all
+  // charged, so it cannot over-commit against a context already chosen.
+  pick_batch(headroom(vram_bytes, resident, cache_mib * kMiB, kv), vram_bytes,
+             rec.n_batch, rec.n_ubatch);
   return rec;
 }
 //
@@ -249,6 +296,10 @@ ApplyResult apply(HaliConfig &cfg, const Recommendation &rec) {
   cfg.mtp_adaptive_ = rec.mtp_adaptive;
   cfg.load_mode_ = rec.load_mode;
   if (rec.lazy_mode) { cfg.lazy_mode_ = 2; }
+  // Batch is written unconditionally, like n_ctx_ and n_gpu_layers_: a stale
+  // batch size is a performance loss, not a hand choice worth protecting.
+  if (rec.n_batch > 0) { cfg.n_batch_ = rec.n_batch; }
+  if (rec.n_ubatch > 0) { cfg.n_ubatch_ = rec.n_ubatch; }
   // Guard rail: threads are written only while unset, so a value chosen by hand
   // survives every tune run. Zero on the recommendation means "no advice", which
   // leaves the engine on its own hardware_concurrency() default.

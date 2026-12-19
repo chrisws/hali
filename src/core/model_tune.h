@@ -26,7 +26,11 @@ struct HardwareProfile {
   float  upload_bw_gib = 10.0f;      // PCIe host-to-GPU bandwidth
   float  cpu_bw_gib = 25.0f;         // CPU system-memory bandwidth
   bool   measured = false;           // figures came from a real probe, not defaults
-  size_t compute_reserve_mib = 512;  // compute buffers absent from the weight total
+  // Compute buffers absent from the weight total. Non-zero is an explicit
+  // override; zero derives the reserve from VRAM, because compute buffers grow
+  // with the context and batch we choose and a fixed guess is wrong in a
+  // cliff-shaped way: too small and full offload is silently abandoned.
+  size_t compute_reserve_mib = 0;
   cpu_info::Topology topo;           // CPU topology for thread-count derivation
 };
 struct Recommendation {
@@ -49,6 +53,10 @@ struct Recommendation {
   // config alone and the engine keeps using hardware_concurrency().
   int   n_threads       = 0;
   int   n_threads_batch = 0;
+  // Batch sizing, derived from the headroom left after weights, cache, KV and
+  // reserve. 0 means "no advice", so apply() leaves the config alone.
+  int   n_batch  = 0;
+  int   n_ubatch = 0;
 };
 //
 // What apply() actually changed.
