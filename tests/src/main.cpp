@@ -116,6 +116,10 @@ void run_web_config_tests();
 void skills_generated_test();
 void run_web_engine_tests();
 void run_web_http_tests();
+void run_basalt_config_tests();
+void run_basalt_pipe_tests();
+void run_basalt_stop_matcher_tests();
+void run_basalt_chat_template_tests();
 
 int main() {
   log_open_console();
@@ -167,6 +171,10 @@ int main() {
   run_htp_test("web_http", run_web_http_tests);
   run_htp_test("patch", patch_test);
   run_htp_test("skills_generated", skills_generated_test);
+  run_htp_test("basalt_config", run_basalt_config_tests);
+  run_htp_test("basalt_pipe", run_basalt_pipe_tests);
+  run_htp_test("basalt_stop_matcher", run_basalt_stop_matcher_tests);
+  run_htp_test("basalt_chat_template", run_basalt_chat_template_tests);
 
   return g_failures ? 1 : 0;
 }

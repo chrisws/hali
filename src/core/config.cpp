@@ -927,6 +927,13 @@ WebConfig HaliConfig::remote_config() const {
   cfg.models_path   = remote_models_path_;
   return cfg;
 }
+
+BasaltConfig HaliConfig::basalt_config() const {
+  BasaltConfig cfg;
+  cfg.config_path = basalt_config_path_;
+  return cfg;
+}
+
 std::string HaliConfig::mode_string() const {
   std::string s;
   if (modes_.web)       s += "\U0001F310";  // 🌐

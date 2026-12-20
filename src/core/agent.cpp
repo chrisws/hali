@@ -28,6 +28,7 @@
 #include "ui/audio.h"
 #include "config.h"
 #include "tools/file.h"
+#include "engine/basalt/basalt_config.h"
 #include "tools/model_scan.h"
 #include "ui/icon.h"
 #include "engine/engine.h"
@@ -41,8 +42,8 @@
 #include "ui/webview.h"
 
 void Agent::apply_generation_params() const {
-  engine_->add_stop("<|turn|>");
-  engine_->add_stop("<|im_end|>");
+  // engine_->add_stop("<|turn|>");
+  // engine_->add_stop("<|im_end|>");
   engine_->set_max_tokens(512000);
   engine_->set_temperature(cfg_.temperature_);
   engine_->set_top_k(cfg_.top_k_);
@@ -61,6 +62,9 @@ void Agent::apply_generation_params() const {
 bool Agent::setup_model() {
   if (cfg_.remote_enabled_) {
     return setup_remote_model();
+  }
+  if (cfg_.basalt_enabled_) {
+    return setup_basalt_model();
   }
   if (cfg_.model_path_.empty()) {
     tui_.append_line(ICON_SYS + "No model loaded.  Use /model <path> to load a GGUF.");
@@ -182,6 +186,38 @@ bool Agent::setup_remote_model() {
   model_loaded_ = true;
   return true;
 }
+
+bool Agent::setup_basalt_model() {
+  BasaltConfig bcfg = cfg_.basalt_config();
+  std::string err;
+  if (!bcfg.validate(err)) {
+    tui_.append_line(ICON_ERR + "Basalt engine not configured: " + err);
+    tui_.redraw_all();
+    return false;
+  }
+  set_sandbox_root(cfg_.sandbox_);
+  tui_.show_loading_modal_popup("basalt");
+  // Destroy the iterator first - it holds references into the llama context.
+  iter_.reset();
+  model_loaded_ = false;
+  engine_ = create_basalt_engine(bcfg);
+  apply_generation_params();
+  ModelLoad load;
+  if (!engine_->load_model(load)) {
+    tui_.dismiss_modal_popup();
+    tui_.append_line(ICON_ERR + engine_->last_error());
+    tui_.redraw_all();
+    return false;
+  }
+  ModelMemoryInfo mem = engine_->memory_info();
+  cached_mem_info_ = mem;
+  last_mem_update_ = std::chrono::steady_clock::now();
+  tui_.dismiss_modal_popup();
+  tui_.setup_model("basalt", mem, cfg_.thinking_);
+  model_loaded_ = true;
+  return true;
+}
+
 bool Agent::setup_embed(const std::string &path) {
   if (!engine_->supports_rag()) {
     tui_.append_line(ICON_SYS + "Embedding not supported by current engine");

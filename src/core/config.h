@@ -15,6 +15,7 @@
 #include "engine.h"
 #include "run_allowed.h"
 #include "web/web_config.h"
+#include "engine/basalt/basalt_config.h"
 
 namespace fs = std::filesystem;
 
@@ -97,6 +98,9 @@ struct HaliConfig {
   int   remote_timeout_secs_      = 120;
   std::string remote_endpoint_path_ = "/chat/completions";
   std::string remote_models_path_   = "/models";
+  // Basalt connector engine (external process).
+  bool  basalt_enabled_ = false;
+  std::string basalt_config_path_;
   int   mtp_n_max_      = 3;
   int   mtp_n_min_      = 0;
   float mtp_p_min_      = 0.0f;
@@ -173,6 +177,10 @@ struct HaliConfig {
   // Build a WebConfig from the remote_* settings.
   // Callers should check remote_enabled_ and validate() before use.
   WebConfig remote_config() const;
+
+  // Build a BasaltConfig from the basalt_* settings.
+  // Callers should check basalt_enabled_ and validate() before use.
+  BasaltConfig basalt_config() const;
 
 private:
   static std::string prompt_file_ops();

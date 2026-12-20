@@ -163,6 +163,7 @@ target_include_directories(hali PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
   ${CMAKE_CURRENT_SOURCE_DIR}/src/tools
   ${CMAKE_CURRENT_SOURCE_DIR}/src/util
@@ -202,3 +203,22 @@ target_sources(hali PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_config.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_http.cpp
 )
+
+# Basalt connector engine (optional, requires engine/basalt to be cloned)
+option(HALI_BASALT "Enable Basalt connector engine" OFF)
+
+# Always compile basalt sources (they don't depend on external basalt libs)
+target_sources(hali PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt/basalt_pipe.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt/basalt_config.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt/basalt_engine.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt/basalt_tokenizer.cpp
+)
+
+if(HALI_BASALT)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/basalt.cmake)
+  target_link_libraries(hali PRIVATE basalt_libs)
+  target_compile_definitions(hali PRIVATE HALI_HAVE_BASALT=1)
+else()
+  target_compile_definitions(hali PRIVATE HALI_HAVE_BASALT=0)
+endif()
