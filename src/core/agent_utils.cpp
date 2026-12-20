@@ -352,7 +352,6 @@ ToolArgs split_tool_args(const std::string &rest) {
   if (rest.empty()) return r;
 
   if (rest[0] == '"' || rest[0] == '\'') {
-    char q = rest[0];
     auto close = find_closing_quote(rest, 0);
     if (close != std::string::npos) {
       r.arg1 = rest.substr(0, close + 1);

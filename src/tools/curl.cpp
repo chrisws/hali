@@ -13,11 +13,41 @@
 #include <utility>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
+#include <ctime>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "curl.h"
 #include "util/logging.h"
+
+//
+// Audit log — appends a line to the curl log file for each request.
+//
+static std::string g_curl_log_path;
+
+void curl_set_log_path(const std::string &path) {
+  g_curl_log_path = path;
+}
+
+static void curl_log(const std::string &url, long http_code, int64_t bytes, const std::string &status) {
+  if (g_curl_log_path.empty()) return;
+  // Ensure parent directory exists (.hali/)
+  {
+    std::string dir = g_curl_log_path.substr(0, g_curl_log_path.rfind('/'));
+    mkdir(dir.c_str(), 0755);
+  }
+  // Timestamp: YYYYMMDD HH:MM:SS
+  std::time_t t = std::time(nullptr);
+  std::tm *lt = std::localtime(&t);
+  char ts[32] = {};
+  if (lt) {
+    std::strftime(ts, sizeof(ts), "%Y%m%d %H:%M:%S", lt);
+  }
+  std::ofstream f(g_curl_log_path, std::ios::app);
+  if (!f) return;
+  f << ts << "  " << url << "  " << http_code << "  " << bytes << "  " << status << "\n";
+}
 
 //
 // TOOL:CURL
@@ -243,11 +273,14 @@ std::string tool_curl(const std::string &url) {
   std::ranges::transform(content_type, content_type.begin(), ::tolower);
   curl_easy_cleanup(curl);
   if (res != CURLE_OK) {
+    curl_log(url, http_code, 0, "FAIL:" + std::string(curl_easy_strerror(res)));
     return std::string("ERROR: curl: ") + curl_easy_strerror(res);
   }
   if (http_code >= 400) {
+    curl_log(url, http_code, 0, "HTTP_ERROR");
     return "ERROR: HTTP " + std::to_string(http_code) + " from " + url;
   }
+  curl_log(url, http_code, (int64_t)body.size(), "OK");
   if (body.empty()) {
     return "(empty response)";
   }
@@ -324,12 +357,20 @@ std::string tool_curl_download(const std::string &url, const std::string &output
   fclose(f);
 
   if (res != CURLE_OK) {
+    curl_log(url, http_code, 0, "FAIL:" + std::string(curl_easy_strerror(res)));
     remove(output_path.c_str());
     return std::string("ERROR: curl: ") + curl_easy_strerror(res);
   }
   if (http_code >= 400) {
+    curl_log(url, http_code, 0, "HTTP_ERROR");
     remove(output_path.c_str());
     return "ERROR: HTTP " + std::to_string(http_code) + " from " + url;
+  }
+  {
+    struct stat st;
+    int64_t dl_bytes = 0;
+    if (stat(output_path.c_str(), &st) == 0) dl_bytes = st.st_size;
+    curl_log(url, http_code, dl_bytes, "OK");
   }
 
   // Get file size for the summary.

@@ -713,7 +713,7 @@ static std::vector<Finding> check_zero_data(struct gguf_context *ctx,
     f.read(reinterpret_cast<char *>(buf.data()), sample_size);
     auto n = f.gcount();
     bool all_zero = true;
-    for (size_t j = 0; j < n; j++) {
+    for (std::streamsize j = 0; j < n; j++) {
       if (buf[j] != 0) {
         all_zero = false;
         break;
@@ -893,7 +893,7 @@ static std::vector<Finding> check_tensor_gaps(struct gguf_context *ctx,
       auto n = f.gcount();
       if (n > 0) {
         int nonzero = 0;
-        for (size_t j = 0; j < n; j++) {
+        for (std::streamsize j = 0; j < n; j++) {
           if (buf[j] != 0) {
             nonzero++;
           }
@@ -1081,7 +1081,7 @@ ScanResult scan(const std::string &model_path) {
       f.read(reinterpret_cast<char *>(slack_buf.data()), slack_len);
       auto n = f.gcount();
       int nonzero = 0;
-      for (size_t i = 0; i < n; i++) {
+      for (std::streamsize i = 0; i < n; i++) {
         if (slack_buf[i] != 0) {
           nonzero++;
         }

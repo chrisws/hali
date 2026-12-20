@@ -133,7 +133,7 @@ struct Engine {
   virtual bool is_gemma_4() const { return false; }
   virtual bool is_can_shift() const { return false; }
   // --- GGUF inspection (no gguf.h types leak) -------------------------------
-  virtual vector<GgufTensorInfo> get_gguf_tensors(const string &path) const { return {}; }
+  virtual vector<GgufTensorInfo> get_gguf_tensors(const string &) const { return {}; }
 
   // --- MTP best-settings (for persistence on exit) -------------------------
   virtual bool  mtp_has_best() const { return false; }

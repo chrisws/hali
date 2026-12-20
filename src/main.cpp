@@ -182,6 +182,7 @@ int main(int argc, char **argv) {
   engine_init_logging();
   // ── Init curl globally ────────────────────────────────────────────
   curl_init();
+  curl_set_log_path(cfg.sandbox_ + "/.hali/curl-log.txt");
 
   // ── MCP diagnostic test (early exit) ──────────────────────────────
   if (args.do_mcp_test) {
@@ -230,7 +231,7 @@ int main(int argc, char **argv) {
     tui.show_progress_modal("Model tune", total);
     const bool ok = model_tune::tune_staged(
         cfg,
-        [&](int step, int steps, const std::string &msg) {
+        [&](int step, int steps, const std::string &) {
           tui.update_progress(step, steps, 0);
           tui.render();
           if (tui.poll_escape()) {

@@ -20,6 +20,7 @@ using ProgressCb = std::function<void(int64_t current, int64_t total)>;
 void curl_init();
 void curl_close();
 void curl_set_opts(CURL *curl, long timeoutSecs);
+void curl_set_log_path(const std::string &path);
 std::string tool_curl(const std::string &url);
 std::string tool_curl_download(const std::string &url, const std::string &output_path,
                                ProgressCb progress = nullptr);

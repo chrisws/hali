@@ -71,7 +71,7 @@ static void slash_model(const std::string &rest, HaliConfig &cfg, Agent &agent, 
 // applying settings, persisting measurements or saving to disk. Takes an
 // optional path so a model other than the loaded one can be probed.
 //
-static void slash_tune_moe(const std::string &rest, HaliConfig &cfg, Agent &agent, Tui &tui) {
+static void slash_tune_moe(const std::string &rest, HaliConfig &cfg, Agent &, Tui &tui) {
   std::string path = rest.empty() ? cfg.model_path_ : rest;
   std::string result = model_tune::compute_runtime(path, cfg.kv_preset_,
                                                   cfg.n_threads_);
@@ -630,7 +630,7 @@ static void slash_logcat(const std::string &rest, HaliConfig &cfg, Agent &agent,
 //
 // /stats – print session statistics as formatted tables
 //
-static void slash_stats(const std::string &rest, HaliConfig &cfg, Agent &agent, Tui &tui) {
+static void slash_stats(const std::string &, HaliConfig &cfg, Agent &agent, Tui &tui) {
   auto snap = StatsScreen::capture(agent, tui, cfg);
 
   tui.append_line(ICON_SYS + "═══ STATS ═══  " + snap.captured_at);

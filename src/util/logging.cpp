@@ -8,7 +8,6 @@
 
 #include "logging.h"
 #include "json.h"
-#include "log_ring.h"
 
 #include <cstdio>
 #include <ctime>

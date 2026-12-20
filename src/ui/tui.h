@@ -9,7 +9,6 @@
 #ifndef TUI_H
 #define TUI_H
 
-#include <chrono>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -384,7 +383,7 @@ namespace Color {
 class Tui final: TuiContext {
   public:
   Tui();
-  virtual ~Tui() override;
+  ~Tui() override;
 
   // ── lifecycle ─────────────────────────────────────────────────────
   void init();

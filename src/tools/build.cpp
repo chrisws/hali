@@ -194,9 +194,6 @@ int scan_test_count(const std::string &sandbox) {
   }
   if (test_dir.empty()) return -1;
 
-  // Source extensions we recognise.
-  const auto &src_exts = file_ext::source_extensions();
-
   // Patterns that indicate a test function in various languages.
   // Each entry: {substring to search for, minimum count weight}
   // We use simple substring matching; good enough for counting.

@@ -161,7 +161,7 @@ bool WebEngine::add_message(ModelIter &iter, const string &role,
   return true;
 }
 
-string WebEngine::next(ModelIter &iter) {
+string WebEngine::next(ModelIter &) {
   if (_finished || _stream_idx >= _stream_buffer.size()) {
     _finished = true;
     _gen_active = false;
@@ -242,7 +242,7 @@ string WebEngine::build_request_body(bool stream) const {
   return doc.to_string(json::WriteFlag::Compact);
 }
 
-bool WebEngine::send_stream_request(ModelIter &iter) {
+bool WebEngine::send_stream_request(ModelIter &) {
   string body = build_request_body(true);
   vector<string> headers = {
     "Content-Type: application/json",
@@ -323,7 +323,7 @@ bool WebEngine::send_stream_request(ModelIter &iter) {
   return true;
 }
 
-bool WebEngine::send_blocking_request(ModelIter &iter) {
+bool WebEngine::send_blocking_request(ModelIter &) {
   string body = build_request_body(false);
   vector<string> headers = {
     "Content-Type: application/json",

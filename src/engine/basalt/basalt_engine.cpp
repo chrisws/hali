@@ -59,7 +59,7 @@ void BasaltEngine::set_config(const BasaltConfig &config) {
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
-bool BasaltEngine::load_model(const ModelLoad &load) {
+bool BasaltEngine::load_model(const ModelLoad &) {
   std::string err;
   if (!_config.validate(err)) {
     _error = "Invalid config: " + err;
@@ -177,7 +177,7 @@ void BasaltEngine::set_log_level(int level) {
 // ---------------------------------------------------------------------------
 // Generation
 // ---------------------------------------------------------------------------
-bool BasaltEngine::add_message(ModelIter &iter, const string &role,
+bool BasaltEngine::add_message(ModelIter &, const string &role,
                                 const string &content) {
   hali::ChatRole cr;
   if (role == "system") {

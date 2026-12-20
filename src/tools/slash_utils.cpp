@@ -201,7 +201,7 @@ std::vector<std::string> discover_zim_files(const HaliConfig &cfg) {
 // ── Index helpers ──────────────────────────────────────────────────────────
 //
 
-void index_zim_file(const std::string &path, Agent &agent, Tui &tui,
+void index_zim_file(const std::string &path, Agent &, Tui &tui,
                     const std::function<void(const std::string &)> &progress,
                     KnowledgeManager &km) {
   if (!km.embed_model()) {
@@ -741,7 +741,7 @@ void slash_security_audit(const std::string &rest, HaliConfig &cfg,
 //
 // /lint – list source files and run clang-tidy lint
 //
-void slash_lint(const std::string &rest, HaliConfig &cfg, Agent &agent, Tui &tui) {
+void slash_lint(const std::string &, HaliConfig &cfg, Agent &agent, Tui &tui) {
   const std::string sandbox = cfg.sandbox_;
   const std::string src_dir = sandbox + "/src";
 

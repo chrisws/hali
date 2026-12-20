@@ -13,7 +13,6 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
-#include <sstream>
 
 #include "agent.h"
 #include "config.h"
@@ -107,10 +106,6 @@ std::string truncate(const std::string &s, size_t max_len) {
     return s;
   }
   return s.substr(0, max_len - 3) + "...";
-}
-
-uint64_t make_ch(const Color::RGB &c) {
-  return NCCHANNELS_INITIALIZER(c.r, c.g, c.b, 0, 0, 0);
 }
 
 } // anonymous namespace
