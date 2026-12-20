@@ -3,7 +3,13 @@
 # Assumes engine/basalt has been cloned and built separately.
 # Validates required files exist, then adds tokenizer + model_file libs.
 #
+# If the tree is missing, BASALT_FOUND is set to FALSE and this file returns
+# without defining any targets, so the build still completes with the Basalt
+# connector compiled out (HALI_HAVE_BASALT=0).
+#
 # Usage: include(cmake/basalt.cmake) after setting BASALT_DIR (optional)
+
+set(BASALT_FOUND FALSE)
 
 # --- Locate basalt tree ---
 if(NOT DEFINED BASALT_DIR)
@@ -28,16 +34,19 @@ foreach(_f ${BASALT_REQUIRED_FILES})
 endforeach()
 
 if(BASALT_MISSING)
-  message(FATAL_ERROR
+  message(WARNING
     "Basalt tree not found at ${BASALT_DIR}\n"
     "Missing files:\n"
     "  ${BASALT_MISSING}\n"
-    "Clone basalt and build it first:\n"
+    "Basalt connector engine disabled (HALI_HAVE_BASALT=0).\n"
+    "To enable it, clone and build basalt:\n"
     "  git clone https://github.com/jesdga95/basalt.git ${BASALT_DIR}\n"
     "  cd ${BASALT_DIR} && cmake -B build && cmake --build build"
   )
+  return()
 endif()
 
+set(BASALT_FOUND TRUE)
 message(STATUS "Basalt tree found: ${BASALT_DIR}")
 
 # --- Set basalt root variable (used by basalt's own cmake files) ---

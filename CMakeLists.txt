@@ -218,8 +218,15 @@ target_sources(hali PRIVATE
 
 if(HALI_BASALT)
   include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/basalt.cmake)
+endif()
+
+if(HALI_BASALT AND BASALT_FOUND)
   target_link_libraries(hali PRIVATE basalt_libs)
   target_compile_definitions(hali PRIVATE HALI_HAVE_BASALT=1)
+elseif(HALI_BASALT)
+  # cmake/basalt.cmake has already warned that the tree is missing
+  target_compile_definitions(hali PRIVATE HALI_HAVE_BASALT=0)
 else()
   target_compile_definitions(hali PRIVATE HALI_HAVE_BASALT=0)
+  message(STATUS "Basalt connector engine disabled (-DHALI_BASALT=ON to enable)")
 endif()
