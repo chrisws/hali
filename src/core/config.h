@@ -100,7 +100,13 @@ struct HaliConfig {
   std::string remote_models_path_   = "/models";
   // Basalt connector engine (external process).
   bool  basalt_enabled_ = false;
-  std::string basalt_config_path_;
+  std::string basalt_exe_path_;
+  std::string basalt_args_;
+  std::string basalt_model_pack_;
+  std::string basalt_arch_;
+  std::string basalt_cwd_;
+  std::string basalt_pretok_;
+  int   basalt_log_level_ = 1;
   int   mtp_n_max_      = 3;
   int   mtp_n_min_      = 0;
   float mtp_p_min_      = 0.0f;

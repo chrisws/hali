@@ -21,6 +21,8 @@
 #include "basalt_config.h"
 #include "basalt_pipe.h"
 #include "basalt_stop_matcher.h"
+#include "basalt_chat_template.h"
+#include "basalt_tokenizer.h"
 
 // ---------------------------------------------------------------------------
 // BasaltEngine - Engine implementation using Basalt serve process
@@ -86,7 +88,9 @@ private:
   BasaltPipe _pipe;
   std::string _error;
   std::vector<std::string> _stops;
-  std::string _pending_prompt;
+  std::vector<hali::ChatMessage> _messages;
+  hali::BasaltChatTemplate _chat_template;
+  hali::BasaltTokenizer _tokenizer;
   int _max_tokens = 512;
   float _temperature = 0.7f;
   int _top_k = 40;

@@ -213,6 +213,7 @@ target_sources(hali PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt/basalt_config.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt/basalt_engine.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt/basalt_tokenizer.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/basalt/basalt_chat_template.cpp
 )
 
 if(HALI_BASALT)

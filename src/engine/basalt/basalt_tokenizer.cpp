@@ -8,28 +8,24 @@
 // basalt_tokenizer.cpp - Basalt tokenizer wrapper implementation
 #include "basalt_tokenizer.h"
 
+#if HALI_HAVE_BASALT
+#include <basalt/program/tokenizer.hpp>
+#include <basalt/program/qwen_forms.hpp>
+#include <basalt/program/glm_forms.hpp>
+#include <basalt/core/model_file.hpp>
+#endif
+
 namespace hali {
 
 #if HALI_HAVE_BASALT
-
-#include <basalt/program/tokenizer.hpp>
-#include <basalt/core/model_file.hpp>
-
-// Pretokenizer function declarations from Basalt
-namespace basalt::program {
-  void pretok_qwen35(const char* text, size_t size, std::vector<size_t>& ends);
-  void pretok_glm4(const char* text, size_t size, std::vector<size_t>& ends);
-  void pretok_cased(const char* text, size_t size, std::vector<size_t>& ends);
-}
 
 struct BasaltTokenizer::Impl {
   std::unique_ptr<basalt::program::Tokenizer> tok;
   
   static basalt::program::Tokenizer::PreTokenize get_pretok_fn(PretokType type) {
     switch (type) {
-      case PretokType::QWEN35: return basalt::program::pretok_qwen35;
-      case PretokType::GLM4: return basalt::program::pretok_glm4;
-      case PretokType::CASED: return basalt::program::pretok_cased;
+      case PretokType::QWEN35: return basalt::program::tokenizer::pretok_qwen35;
+      case PretokType::GLM4: return basalt::program::tokenizer::pretok_glm4;
       default: return nullptr;
     }
   }
@@ -40,23 +36,28 @@ BasaltTokenizer::~BasaltTokenizer() = default;
 
 bool BasaltTokenizer::load(const std::string &pack_path, PretokType pretok) {
   pretok_ = pretok;
-  basalt::core::FileRange range;
-  range.path = pack_path;
-  
-  auto read_table = [&](const std::string &name, std::string &out) -> bool {
-    range.name = name;
-    if (!basalt::core::read_range(range, out)) {
-      error_ = "Failed to read " + name + ": " + range.error;
+  basalt::core::ModelFile mf;
+  std::string err;
+  if (!mf.open(pack_path, err)) {
+    error_ = "Failed to open pack: " + err;
+    return false;
+  }
+
+  auto read_section = [&](const std::string &name, std::string &out) -> bool {
+    std::vector<uint8_t> bytes;
+    if (!mf.read(name, bytes, err)) {
+      error_ = "Failed to read " + name + ": " + err;
       return false;
     }
+    out.assign(bytes.begin(), bytes.end());
     return true;
   };
-  
+
   std::string vocab_json, merges_txt, types_json;
-  if (!read_table("tokenizer/vocab.json", vocab_json)) return false;
-  if (!read_table("tokenizer/merges.txt", merges_txt)) return false;
-  if (!read_table("tokenizer/token_type.json", types_json)) return false;
-  
+  if (!read_section("tokenizer/vocab.json", vocab_json)) return false;
+  if (!read_section("tokenizer/merges.txt", merges_txt)) return false;
+  if (!read_section("tokenizer/token_type.json", types_json)) return false;
+
   return load_tables(vocab_json, merges_txt, types_json, pretok);
 }
 

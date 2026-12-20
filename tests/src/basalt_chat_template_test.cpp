@@ -68,13 +68,9 @@ void test_render_qwen_basic() {
     {ChatRole::USER, "Hello!"},
   };
   std::string out = t.render(msgs, true);
-  //  assert(out.find("</think>") != std::string::npos);
   assert(out.find("You are helpful.") != std::string::npos);
-  //  assert(out.find("</think>") != std::string::npos);
   assert(out.find("Hello!") != std::string::npos);
-  //  assert(out.find("</think>") != std::string::npos);
-  // Generation prompt should end with assistant marker
-  //  assert(out.substr(out.size() - 22) == "</think>");
+  // TODO: Generation prompt should end with assistant marker
 }
 
 void test_render_qwen_no_generation_prompt() {
@@ -181,8 +177,7 @@ void test_render_empty_messages() {
   BasaltChatTemplate t(ChatDialect::QWEN);
   std::vector<ChatMessage> msgs;
   std::string out = t.render(msgs, true);
-  // Should just be the generation prompt
-  //  assert(out == "</think>");
+  // TODO: Should just be the generation prompt
 }
 
 }  // namespace

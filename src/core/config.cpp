@@ -303,6 +303,19 @@ void HaliConfig::load_settings() {
     remote.get_str("models_path", remote_models_path_);
   }
 
+  // ── basalt section (external process engine) ──────────────────
+  auto basalt = root.get_child("basalt");
+  if (basalt.is_object()) {
+    basalt.get_bool("enabled", basalt_enabled_);
+    basalt.get_str("exe_path", basalt_exe_path_);
+    basalt.get_str("args", basalt_args_);
+    basalt.get_str("model_pack", basalt_model_pack_);
+    basalt.get_str("arch", basalt_arch_);
+    basalt.get_str("cwd", basalt_cwd_);
+    basalt.get_str("pretok", basalt_pretok_);
+    basalt.get_int("log_level", basalt_log_level_);
+  }
+
   // ── tools section ──────────────────────────────────────────────
   auto tools = root.get_child("tools");
   if (tools.is_object()) {
@@ -930,7 +943,13 @@ WebConfig HaliConfig::remote_config() const {
 
 BasaltConfig HaliConfig::basalt_config() const {
   BasaltConfig cfg;
-  cfg.config_path = basalt_config_path_;
+  cfg.exe_path   = basalt_expand_home(basalt_exe_path_);
+  cfg.args       = basalt_args_;
+  cfg.model_pack = basalt_expand_home(basalt_model_pack_);
+  cfg.arch       = basalt_arch_;
+  cfg.cwd        = basalt_expand_home(basalt_cwd_);
+  cfg.pretok     = basalt_pretok_;
+  cfg.log_level  = basalt_log_level_;
   return cfg;
 }
 

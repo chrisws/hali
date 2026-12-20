@@ -16,6 +16,32 @@
 #include <algorithm>
 
 // ---------------------------------------------------------------------------
+// Static helpers
+// ---------------------------------------------------------------------------
+static hali::ChatDialect arch_to_dialect(const std::string &arch) {
+  if (arch.find("qwen") != std::string::npos) {
+    return hali::ChatDialect::QWEN;
+  }
+  if (arch.find("glm") != std::string::npos) {
+    return hali::ChatDialect::GLM4;
+  }
+  if (arch.find("joyai") != std::string::npos || arch.find("deepseek") != std::string::npos) {
+    return hali::ChatDialect::JOYAI;
+  }
+  return hali::ChatDialect::CASED;
+}
+
+static hali::PretokType arch_to_pretok(const std::string &arch) {
+  if (arch.find("qwen") != std::string::npos) {
+    return hali::PretokType::QWEN35;
+  }
+  if (arch.find("glm") != std::string::npos) {
+    return hali::PretokType::GLM4;
+  }
+  return hali::PretokType::CASED;
+}
+
+// ---------------------------------------------------------------------------
 // Construction / destruction
 // ---------------------------------------------------------------------------
 BasaltEngine::BasaltEngine() = default;
@@ -64,6 +90,17 @@ bool BasaltEngine::load_model(const ModelLoad &load) {
   _gen_active = false;
   _gen_tokens = 0;
   _stop_matcher.reset();
+  _chat_template.set_dialect(arch_to_dialect(_config.arch));
+
+  // Load the tokenizer from the model pack
+  if (!_config.model_pack.empty()) {
+    if (!_tokenizer.load(_config.model_pack, arch_to_pretok(_config.arch))) {
+      _error = "Tokenizer load failed: " + _tokenizer.error();
+      _pipe.kill(2000);
+      _loaded = false;
+      return false;
+    }
+  }
   return true;
 }
 
@@ -72,6 +109,7 @@ void BasaltEngine::reset() {
     send_command("RESET");
   }
   _stops.clear();
+  _messages.clear();
   _gen_active = false;
   _gen_tokens = 0;
   _stop_matcher.clear_stops();
@@ -141,14 +179,19 @@ void BasaltEngine::set_log_level(int level) {
 // ---------------------------------------------------------------------------
 bool BasaltEngine::add_message(ModelIter &iter, const string &role,
                                 const string &content) {
-  // Accumulate the prompt. Chat template formatting is handled by the
-  // caller (agent.cpp) or by a future chat-template layer.
-  if (!_pending_prompt.empty()) {
-    _pending_prompt += "\n";
+  hali::ChatRole cr;
+  if (role == "system") {
+    cr = hali::ChatRole::SYSTEM;
+  } else if (role == "user") {
+    cr = hali::ChatRole::USER;
+  } else if (role == "assistant") {
+    cr = hali::ChatRole::ASSISTANT;
+  } else if (role == "tool") {
+    cr = hali::ChatRole::TOOL;
+  } else {
+    cr = hali::ChatRole::USER;
   }
-  _pending_prompt += role;
-  _pending_prompt += ": ";
-  _pending_prompt += content;
+  _messages.emplace_back(cr, content);
   return true;
 }
 
@@ -160,7 +203,7 @@ string BasaltEngine::next(ModelIter &iter) {
 
   // First call for a prompt: send the GEN request and arm the stop matcher.
   if (!_gen_active) {
-    if (_pending_prompt.empty()) {
+    if (_messages.empty()) {
       iter._has_next = false;
       return "";
     }
@@ -178,11 +221,13 @@ bool BasaltEngine::begin_generation() {
   _stop_matcher.reset();
   _gen_tokens = 0;
 
-  if (!send_gen_request(_pending_prompt, _max_tokens)) {
+  std::string prompt = _chat_template.render(_messages, true);
+  _messages.clear();
+
+  if (!send_gen_request(prompt, _max_tokens)) {
     return false;
   }
 
-  _pending_prompt.clear();
   _gen_active = true;
   return true;
 }
@@ -196,6 +241,9 @@ void BasaltEngine::end_generation() {
 void BasaltEngine::sync_stops() {
   _stop_matcher.clear_stops();
   for (const auto &stop : _stops) {
+    _stop_matcher.add_stop(stop);
+  }
+  for (const auto &stop : _chat_template.stop_texts()) {
     _stop_matcher.add_stop(stop);
   }
 }
