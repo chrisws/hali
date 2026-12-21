@@ -539,6 +539,68 @@ SearchFlags parse_search_flags(const std::string &flags_str) {
   return f;
 }
 
+//
+// TOOL:LIST
+//
+ListFlags parse_list_flags(const std::string &flags_str) {
+  ListFlags f;
+  std::istringstream iss(flags_str);
+  std::string token;
+  while (iss >> token) {
+    if (token == "--long" || token == "-l") {
+      f.long_format = true;
+    } else if (token == "--all" || token == "-a") {
+      f.all = true;
+    } else if (token.rfind("--sort=", 0) == 0) {
+      std::string val = token.substr(7);
+      if (val != "name" && val != "size" && val != "time") {
+        f.error = "invalid --sort value: '" + val + "' (expected name, size, or time)";
+        return f;
+      }
+      f.sort_by = val;
+    } else if (token == "--sort") {
+      std::string val;
+      if (!(iss >> val)) {
+        f.error = "missing value for --sort";
+        return f;
+      }
+      if (val != "name" && val != "size" && val != "time") {
+        f.error = "invalid --sort value: '" + val + "' (expected name, size, or time)";
+        return f;
+      }
+      f.sort_by = val;
+    } else if (token.rfind("--max=", 0) == 0) {
+      int val;
+      if (!parse_int_strict(token.substr(6), val)) {
+        f.error = "invalid --max value: '" + token.substr(6) + "'";
+        return f;
+      }
+      if (val < 0) {
+        f.error = "invalid --max value: '" + token.substr(6) + "' (must be >= 0)";
+        return f;
+      }
+      f.max_entries = val;
+    } else if (token == "--max") {
+      std::string val;
+      if (!(iss >> val)) {
+        f.error = "missing value for --max";
+        return f;
+      }
+      int n;
+      if (!parse_int_strict(val, n)) {
+        f.error = "invalid --max value: '" + val + "'";
+        return f;
+      }
+      if (n < 0) {
+        f.error = "invalid --max value: '" + val + "' (must be >= 0)";
+        return f;
+      }
+      f.max_entries = n;
+    }
+  }
+  return f;
+}
+
 bool local_glob_match(const std::string &str, const std::string &pattern, size_t si = 0, size_t pi = 0) {
   while (pi < pattern.size()) {
     if (pattern[pi] == '*') {

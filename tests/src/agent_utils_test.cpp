@@ -1915,6 +1915,94 @@ static void test_detect_malformed_tool_call() {
   cout << "test_detect_malformed_tool_call passed" << endl;
 }
 
+//
+// parse_list_flags tests
+//
+
+static void test_parse_list_flags_defaults() {
+  ListFlags f = parse_list_flags("");
+  assert(f.long_format == false);
+  assert(f.all == false);
+  assert(f.sort_by == "name");
+  assert(f.max_entries == 200);
+  assert(f.error.empty());
+  cout << "test_parse_list_flags_defaults passed" << endl;
+}
+
+static void test_parse_list_flags_long() {
+  ListFlags f = parse_list_flags("--long");
+  assert(f.long_format == true);
+  assert(f.error.empty());
+
+  ListFlags f2 = parse_list_flags("-l");
+  assert(f2.long_format == true);
+  assert(f2.error.empty());
+  cout << "test_parse_list_flags_long passed" << endl;
+}
+
+static void test_parse_list_flags_all() {
+  ListFlags f = parse_list_flags("--all");
+  assert(f.all == true);
+  assert(f.error.empty());
+
+  ListFlags f2 = parse_list_flags("-a");
+  assert(f2.all == true);
+  assert(f2.error.empty());
+  cout << "test_parse_list_flags_all passed" << endl;
+}
+
+static void test_parse_list_flags_sort() {
+  ListFlags f = parse_list_flags("--sort=size");
+  assert(f.sort_by == "size");
+  assert(f.error.empty());
+
+  ListFlags f2 = parse_list_flags("--sort=time");
+  assert(f2.sort_by == "time");
+  assert(f2.error.empty());
+
+  ListFlags f3 = parse_list_flags("--sort name");
+  assert(f3.sort_by == "name");
+  assert(f3.error.empty());
+
+  ListFlags f4 = parse_list_flags("--sort=bad");
+  assert(!f4.error.empty());
+  assert(f4.sort_by == "name"); // unchanged on error
+
+  ListFlags f5 = parse_list_flags("--sort");
+  assert(!f5.error.empty());
+  cout << "test_parse_list_flags_sort passed" << endl;
+}
+
+static void test_parse_list_flags_max() {
+  ListFlags f = parse_list_flags("--max=50");
+  assert(f.max_entries == 50);
+  assert(f.error.empty());
+
+  ListFlags f2 = parse_list_flags("--max 10");
+  assert(f2.max_entries == 10);
+  assert(f2.error.empty());
+
+  ListFlags f3 = parse_list_flags("--max=abc");
+  assert(!f3.error.empty());
+
+  ListFlags f4 = parse_list_flags("--max=-1");
+  assert(!f4.error.empty());
+
+  ListFlags f5 = parse_list_flags("--max");
+  assert(!f5.error.empty());
+  cout << "test_parse_list_flags_max passed" << endl;
+}
+
+static void test_parse_list_flags_combined() {
+  ListFlags f = parse_list_flags("--long --all --sort=size --max=100");
+  assert(f.long_format == true);
+  assert(f.all == true);
+  assert(f.sort_by == "size");
+  assert(f.max_entries == 100);
+  assert(f.error.empty());
+  cout << "test_parse_list_flags_combined passed" << endl;
+}
+
 // Top-level test entry point
 //
 
@@ -1943,6 +2031,12 @@ void agent_utils_test() {
   RUN_TEST(test_strip_code_fences_midline_backticks);
   RUN_TEST(test_search_flags);
   RUN_TEST(test_search_flags_space_separated);
+  RUN_TEST(test_parse_list_flags_defaults);
+  RUN_TEST(test_parse_list_flags_long);
+  RUN_TEST(test_parse_list_flags_all);
+  RUN_TEST(test_parse_list_flags_sort);
+  RUN_TEST(test_parse_list_flags_max);
+  RUN_TEST(test_parse_list_flags_combined);
   RUN_TEST(test_search_multiword_pattern);
   RUN_TEST(test_has_shell_metachars);
   RUN_TEST(test_search_single_file);

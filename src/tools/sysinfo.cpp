@@ -25,7 +25,7 @@
 //
 // Format a mode_t as rwxr-xr-x style string
 //
-static std::string format_permissions(mode_t mode) {
+std::string format_permissions(mode_t mode) {
   const char *chars = "rwxrwxrwx";
   std::string out(9, '-');
   int shift = 8;
@@ -45,7 +45,7 @@ static std::string format_permissions(mode_t mode) {
 //
 // Human-readable file size
 //
-static std::string human_size(off_t size) {
+std::string human_size(off_t size) {
   char buf[32];
   if (size < 1024) {
     snprintf(buf, sizeof(buf), "%lld B", (long long)size);

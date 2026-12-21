@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <fstream>
 
+#include "agent_utils.h"
+
 using namespace std;
 namespace fs = std::filesystem;
 
@@ -15,6 +17,7 @@ string tool_patch(const string &path, const string &patch);
 string read_file(const string &path);
 string read_file_range(const string &path, int start, int end);
 string list_dir(const string &path);
+string list_dir(const string &path, const ListFlags &flags);
 std::string make_dir(const string &path);
 bool isBalanced(const string &s);
 void set_sandbox_root(const string &path);
@@ -491,6 +494,101 @@ static void test_list_dir_hides_dotfiles() {
   cout << "test_list_dir_hides_dotfiles passed" << endl;
 }
 
+static void test_list_dir_sort_size() {
+  const string dir = "/tmp/hali_test_listdir_sortsize";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  {
+    ofstream f(dir + "/small.txt");
+    f << "a";
+  }
+  {
+    ofstream f(dir + "/large.txt");
+    f << string(100, 'a');
+  }
+  {
+    ofstream f(dir + "/medium.txt");
+    f << string(50, 'a');
+  }
+  ListFlags flags;
+  flags.sort_by = "size";
+  string result = list_dir(dir, flags);
+  // large should come before medium, medium before small
+  size_t pos_large = result.find("large.txt");
+  size_t pos_medium = result.find("medium.txt");
+  size_t pos_small = result.find("small.txt");
+  assert(pos_large != string::npos);
+  assert(pos_medium != string::npos);
+  assert(pos_small != string::npos);
+  assert(pos_large < pos_medium);
+  assert(pos_medium < pos_small);
+  fs::remove_all(dir);
+  cout << "test_list_dir_sort_size passed" << endl;
+}
+
+static void test_list_dir_all_shows_dotfiles() {
+  const string dir = "/tmp/hali_test_listdir_all";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  {
+    ofstream f(dir + "/.hidden");
+    f << "x";
+  }
+  {
+    ofstream f(dir + "/visible.txt");
+    f << "y";
+  }
+  ListFlags flags;
+  flags.all = true;
+  string result = list_dir(dir, flags);
+  assert(result.find(".hidden") != string::npos);
+  assert(result.find("visible.txt") != string::npos);
+  fs::remove_all(dir);
+  cout << "test_list_dir_all_shows_dotfiles passed" << endl;
+}
+
+static void test_list_dir_max_truncation() {
+  const string dir = "/tmp/hali_test_listdir_max";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  for (int i = 0; i < 10; i++) {
+    string name = "file" + to_string(i) + ".txt";
+    ofstream f(dir + "/" + name);
+    f << "x";
+  }
+  ListFlags flags;
+  flags.max_entries = 3;
+  string result = list_dir(dir, flags);
+  assert(result.find("truncated") != string::npos);
+  // Should have exactly 3 file entries + truncation note
+  int line_count = 0;
+  for (char c : result) {
+    if (c == '\n') line_count++;
+  }
+  assert(line_count == 4); // 3 entries + 1 truncation line
+  fs::remove_all(dir);
+  cout << "test_list_dir_max_truncation passed" << endl;
+}
+
+static void test_list_dir_long_format() {
+  const string dir = "/tmp/hali_test_listdir_long";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  {
+    ofstream f(dir + "/test.txt");
+    f << "hello";
+  }
+  ListFlags flags;
+  flags.long_format = true;
+  string result = list_dir(dir, flags);
+  // Long format should contain permissions (rwx pattern), size, and date
+  assert(result.find("test.txt") != string::npos);
+  assert(result.find("B") != string::npos); // size in bytes
+  assert(result.find("-") != string::npos); // permissions dashes
+  fs::remove_all(dir);
+  cout << "test_list_dir_long_format passed" << endl;
+}
+
 //
 // Internal path validation tests (P2-1 defense in depth)
 //
@@ -864,6 +962,10 @@ void file_test_io() {
   test_list_dir_basic();
   test_list_dir_empty();
   test_list_dir_hides_dotfiles();
+  test_list_dir_sort_size();
+  test_list_dir_all_shows_dotfiles();
+  test_list_dir_max_truncation();
+  test_list_dir_long_format();
   cout << "\nAll list_dir tests passed!\n" << endl;
 
   test_file_internal_validation();

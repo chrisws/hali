@@ -19,12 +19,16 @@
 #include <ctime>
 #include <sstream>
 
+#include <algorithm>
+#include <vector>
+
 #include "file.h"
 #include "util/string_utils.h"
 #include "patch.h"
 #include "ui/icon.h"
 #include "util/logging.h"
 #include "util/file_ext.h"
+#include "tools/sysinfo.h"
 
 namespace fs = std::filesystem;
 
@@ -615,16 +619,84 @@ std::string make_dir(const std::string &path) {
 // list_dir - list directory contents, directories in [brackets]
 //
 std::string list_dir(const std::string &path) {
+  return list_dir(path, ListFlags{});
+}
+
+//
+// list_dir with flags: --long, --sort, --all, --max
+//
+struct DirEntry {
+  std::string name;
+  bool is_dir = false;
+  off_t size = 0;
+  std::time_t mtime = 0;
+  mode_t perms = 0;
+};
+
+std::string list_dir(const std::string &path, const ListFlags &flags) {
   std::error_code ec;
   auto it = fs::directory_iterator(path, ec);
   if (ec) {
     return "ERROR: no such directory: " + path;
   }
-  std::ostringstream oss;
+  std::vector<DirEntry> entries;
   for (const auto &e : it) {
     std::string name = e.path().filename().string();
-    if (name.empty() || name[0] == '.') continue;
-    oss << (e.is_directory() ? "[" + name + "]" : name) << "\n";
+    if (name.empty()) continue;
+    if (name[0] == '.' && !flags.all) continue;
+    DirEntry de;
+    de.name = name;
+    de.is_dir = e.is_directory();
+    std::error_code ec2;
+    auto st = e.status(ec2);
+    if (!ec2) {
+      de.size = fs::file_size(e.path(), ec2);
+      auto t = fs::last_write_time(e.path(), ec2);
+      de.mtime = std::chrono::duration_cast<std::chrono::seconds>(t.time_since_epoch()).count();
+      de.perms = static_cast<mode_t>(static_cast<int>(st.permissions()));
+    }
+    entries.push_back(std::move(de));
+  }
+  // Sort
+  if (flags.sort_by == "size") {
+    std::sort(entries.begin(), entries.end(),
+              [](const DirEntry &a, const DirEntry &b) {
+                if (a.size != b.size) return a.size > b.size;
+                return a.name < b.name;
+              });
+  } else if (flags.sort_by == "time") {
+    std::sort(entries.begin(), entries.end(),
+              [](const DirEntry &a, const DirEntry &b) {
+                if (a.mtime != b.mtime) return a.mtime > b.mtime;
+                return a.name < b.name;
+              });
+  } else {
+    std::sort(entries.begin(), entries.end(),
+              [](const DirEntry &a, const DirEntry &b) { return a.name < b.name; });
+  }
+  // Cap
+  bool truncated = false;
+  if (static_cast<int>(entries.size()) > flags.max_entries) {
+    entries.resize(flags.max_entries);
+    truncated = true;
+  }
+  // Format
+  std::ostringstream oss;
+  for (const auto &de : entries) {
+    if (flags.long_format) {
+      std::string perm_str = de.is_dir ? "d---------" : format_permissions(de.perms);
+      char time_buf[32];
+      std::tm tm_buf;
+      localtime_r(&de.mtime, &tm_buf);
+      strftime(time_buf, sizeof(time_buf), "%Y-%m-%d %H:%M", &tm_buf);
+      oss << perm_str << " " << human_size(de.size) << " " << time_buf << " "
+          << (de.is_dir ? "[" + de.name + "]" : de.name) << "\n";
+    } else {
+      oss << (de.is_dir ? "[" + de.name + "]" : de.name) << "\n";
+    }
+  }
+  if (truncated) {
+    oss << "... (truncated at " << flags.max_entries << " entries)\n";
   }
   const auto result = oss.str();
   return utils::is_blank(result) ? "[.]" : result;

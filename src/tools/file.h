@@ -11,6 +11,8 @@
 
 #include <string>
 
+#include "core/agent_utils.h"
+
 void set_sandbox_root(const std::string &root);
 std::string format_session_md(const std::vector<std::string> &lines);
 std::string tool_append(const std::string &path, const std::string &data);
@@ -26,5 +28,6 @@ std::string read_file_range(const std::string &path, int start_line, int end_lin
 
 std::string make_dir(const std::string &path);
 std::string list_dir(const std::string &path);
+std::string list_dir(const std::string &path, const ListFlags &flags);
 
 #endif

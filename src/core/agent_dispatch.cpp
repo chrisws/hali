@@ -717,13 +717,28 @@ ToolMap Agent::build_tool_dispatch() {
     }
     return handle_ragindex(combined);
   };
-  tools["TOOL:LIST"] = [this](const std::string &a1, const std::string &) -> std::string {
-    std::string dir = utils::resolve_path(cfg_.sandbox_, a1);
+  tools["TOOL:LIST"] = [this](const std::string &a1, const std::string &a2) -> std::string {
+    std::string dir_str = a1;
+    std::string flags_str = a2;
+    // If a1 starts with --, it's a flags-only call (default dir)
+    if (!dir_str.empty() && dir_str[0] == '-' && dir_str[1] == '-') {
+      if (!flags_str.empty()) {
+        flags_str = dir_str + " " + flags_str;
+      } else {
+        flags_str = dir_str;
+      }
+      dir_str = "";
+    }
+    std::string dir = utils::resolve_path(cfg_.sandbox_, dir_str);
     if (!utils::path_allowed(cfg_.sandbox_, cfg_.extra_dirs_, dir)) {
       return "ERROR: path outside sandbox";
     }
+    ListFlags lf = parse_list_flags(flags_str);
+    if (!lf.error.empty()) {
+      return "ERROR: " + lf.error;
+    }
     tui_.show_tool("listing: " + dir);
-    return list_dir(dir);
+    return list_dir(dir, lf);
   };
   tools["TOOL:EXISTS"] = [this](const std::string &a1, const std::string &) -> std::string {
     std::string p = utils::resolve_path(cfg_.sandbox_, a1);

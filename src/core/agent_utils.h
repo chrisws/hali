@@ -63,6 +63,19 @@ std::string search_single_file(const std::string &filepath, const std::string &p
 std::string tool_search(const std::string &sandbox, const std::string &pattern, const std::string &path_arg, const std::string &flags_str, const std::vector<std::string> &extra_dirs = {});
 
 //
+// TOOL:LIST
+//
+struct ListFlags {
+  bool long_format = false;
+  bool all = false;
+  std::string sort_by = "name"; // name | size | time
+  int max_entries = 200;        // default cap to bound output size
+  std::string error;            // non-empty on parse failure
+};
+
+ListFlags parse_list_flags(const std::string &flags_str);
+
+//
 // TOOL:REPLACE
 //
 struct ReplaceArgs {

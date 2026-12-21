@@ -10,9 +10,17 @@
 #define SYSINFO_H
 
 #include <string>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 // File metadata: size, type, permissions, line/word/char count (regular files only)
 std::string stat_file(const std::string &path);
+
+// Format a mode_t as rwxr-xr-x style string
+std::string format_permissions(mode_t mode);
+
+// Human-readable file size (B, KB, MB, GB)
+std::string human_size(off_t size);
 
 // System info: user, uid, gid, hostname, OS, kernel, arch, cwd
 std::string sysinfo_text();
