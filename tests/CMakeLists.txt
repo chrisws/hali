@@ -112,6 +112,7 @@ add_executable(hali_tests
   src/run_allowed_test.cpp
   src/curl_test.cpp
   src/mtp_adaptive_test.cpp
+  src/ngram_spec_test.cpp
   src/logging_filter_test.cpp
   src/replace_test.cpp
   src/build_test.cpp

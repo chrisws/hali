@@ -191,6 +191,10 @@ void HaliConfig::load_settings() {
     rope_scaling_type_ = to_rope_type(rope_str);
     model.get_float("rope_freq_scale", rope_freq_scale_);
     model.get_bool("thinking", thinking_);
+    model.get_bool("ngram_spec_enabled", ngram_spec_enabled_);
+    model.get_int("ngram_spec_n", ngram_spec_n_);
+    model.get_int("ngram_spec_m", ngram_spec_m_);
+    model.get_int("ngram_spec_min_hits", ngram_spec_min_hits_);
   }
 
   // ── rag section ────────────────────────────────────────────────
@@ -837,6 +841,10 @@ std::string HaliConfig::introspect() const {
   model.set_str("rope_scaling", rope_type_to_string(rope_scaling_type_));
   model.set_float("rope_freq_scale", rope_freq_scale_);
   model.set_bool("thinking", thinking_);
+  model.set_bool("ngram_spec_enabled", ngram_spec_enabled_);
+  model.set_int("ngram_spec_n", ngram_spec_n_);
+  model.set_int("ngram_spec_m", ngram_spec_m_);
+  model.set_int("ngram_spec_min_hits", ngram_spec_min_hits_);
 
   // rag
   auto rag = root.get_child("rag");

@@ -129,6 +129,7 @@ target_include_directories(hali PRIVATE
 target_sources(hali PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/llama/llama_sb.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/llama/llama_sb_mtp.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/llama/llama_sb_ngram.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/llama/llama_sb_rag.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/llama/llama_sb_suffix.cpp
 )

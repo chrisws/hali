@@ -83,6 +83,7 @@ void input_test();
 void run_allowed_test();
 void curl_test();
 void mtp_adaptive_test();
+void ngram_spec_test();
 void logging_filter_test();
 void replace_test();
 void build_test();
@@ -139,6 +140,7 @@ int main() {
   run_htp_test("run_allowed", run_allowed_test);
   run_htp_test("curl", curl_test);
   run_htp_test("mtp_adaptive", mtp_adaptive_test);
+  run_htp_test("ngram_spec", ngram_spec_test);
   run_htp_test("logging_filter", logging_filter_test);
   run_htp_test("replace", replace_test);
   run_htp_test("config", config_test);

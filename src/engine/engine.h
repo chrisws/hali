@@ -81,6 +81,10 @@ struct ModelLoad {
   bool suffix_enabled = false;
   int  suffix_ngram = 4;
   int  suffix_max_draft = 2;
+  bool ngram_spec_enabled = false;
+  int  ngram_spec_n = 12;
+  int  ngram_spec_m = 48;
+  int  ngram_spec_min_hits = 1;
 };
 struct GgufTensorInfo {
   string name;

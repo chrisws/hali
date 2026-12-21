@@ -287,6 +287,9 @@ private:
   bool configure_sampler();
   void sync_and_capture_mtp(const llama_token *tokens, int n_tokens, llama_pos pos_start);
   void mtp_init(const LlamaLoad &load);
+  void ngram_spec_init(const LlamaLoad &load);
+  bool ngram_spec_draft(vector<llama_token> &draft);
+  bool ngram_spec_round(llama_token anchor, vector<llama_token> &accepted, llama_token &next);
   bool mtp_round(llama_token anchor, vector<llama_token> &accepted, llama_token &next);
   void mtp_suffix_fallback(int &k, bool &from_suffix);
   void mtp_update_stats(int k, int n_acc, bool from_suffix, int limit,
@@ -349,6 +352,32 @@ private:
   bool _suffix_enabled = false;
   int  _suffix_ngram   = 4;
   int  _suffix_max_draft = 2;
+
+  // Ngram self-speculative decoding (ngram pattern matching in token history)
+  struct NgramSpecState {
+    bool enabled = false;
+    common_speculative_init_result_ptr spec_init;
+    common_speculative_ptr spec;
+    common_params spec_params;
+    int ngram = 12;
+    int mgram = 48;
+    int min_hits = 1;
+    // pre-allocated draft buffer
+    vector<llama_token> draft_toks;
+    int n_max = 0;  // max draft tokens (derived from mgram)
+    int n_ctx = 0;
+    int n_batch = 0;
+    // round state (mirrors MtpState pattern)
+    llama_token anchor = LLAMA_TOKEN_NULL;
+    bool has_pending = false;
+    vector<llama_token> buf;
+    vector<llama_token> acc_tokens;
+    // verify scratch
+    vector<llama_token> verify_toks;
+    vector<llama_pos> verify_pos;
+    // sampler for verify/accept
+    common_sampler *smpl = nullptr;
+  } _ngram_spec;
 
   // Recent-token ring buffer (feeds the suffix drafter)
   static constexpr int RECENT_BUF_SIZE = 16;

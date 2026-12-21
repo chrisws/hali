@@ -107,6 +107,10 @@ bool Agent::setup_model() {
   load.suffix_enabled = cfg_.suffix_enabled_;
   load.suffix_ngram = cfg_.suffix_ngram_;
   load.suffix_max_draft = cfg_.suffix_max_draft_;
+  load.ngram_spec_enabled = cfg_.ngram_spec_enabled_;
+  load.ngram_spec_n = cfg_.ngram_spec_n_;
+  load.ngram_spec_m = cfg_.ngram_spec_m_;
+  load.ngram_spec_min_hits = cfg_.ngram_spec_min_hits_;
 
   // Pre-load security scan of the GGUF file.
   auto scan_result = model_scan::scan(cfg_.model_path_);

@@ -129,6 +129,12 @@ struct HaliConfig {
   int   suffix_ngram_   = 4;
   int   suffix_max_draft_ = 2;
 
+  // Ngram self-speculative decoding
+  bool  ngram_spec_enabled_  = false;
+  int   ngram_spec_n_        = 12;  // ngram size for lookup (size_n)
+  int   ngram_spec_m_        = 48;  // mgram size for speculative tokens (size_m)
+  int   ngram_spec_min_hits_ = 1;   // minimum hits for a match
+
   // Audio (plan 11)
   bool  audio_enabled_     = false;
   float audio_volume_      = 0.5f;

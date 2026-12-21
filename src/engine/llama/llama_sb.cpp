@@ -170,6 +170,12 @@ Llama::~Llama() {
   }
   _mtp.spec.reset();
   _mtp.spec_init.reset();
+  _ngram_spec.spec.reset();
+  _ngram_spec.spec_init.reset();
+  if (_ngram_spec.smpl) {
+    common_sampler_free(_ngram_spec.smpl);
+    _ngram_spec.smpl = nullptr;
+  }
   if (_sampler) {
     llama_sampler_free(_sampler);
   }
@@ -230,6 +236,15 @@ bool Llama::load_model(const LlamaLoad &load) {
   }
   _mtp.spec.reset();
   _mtp.spec_init.reset();
+  _ngram_spec.spec.reset();
+  _ngram_spec.spec_init.reset();
+  if (_ngram_spec.smpl) {
+    common_sampler_free(_ngram_spec.smpl);
+    _ngram_spec.smpl = nullptr;
+  }
+  _ngram_spec.enabled = false;
+  _ngram_spec.buf.clear();
+  _ngram_spec.has_pending = false;
   if (_sampler) {
     llama_sampler_free(_sampler);
     _sampler = nullptr;
@@ -351,6 +366,7 @@ bool Llama::load_model(const LlamaLoad &load) {
       _can_shift = llama_memory_can_shift(llama_get_memory(_ctx));
       log_write(LEVEL_INFO, "llama", "HALI: can_shift=%d, is_gemma4=%d n_swa=%d", _can_shift, _is_gemma4, llama_model_n_swa(_model));
       mtp_init(load);
+      ngram_spec_init(load);
     }
   }
 
@@ -491,14 +507,21 @@ string Llama::next(LlamaIter &iter) {
     return "";
   }
 
-  // tokens left over from the last speculative round
+  // tokens left over from the last MTP speculative round
   if (!_mtp.buf_empty()) {
     llama_token tok = _mtp.buf_front();
     _mtp.buf_pop_front();
     return emit_token(iter, tok);
   }
 
-  // the previous round ended with an anchor that was returned but not decoded: run the next round
+  // tokens left over from the last ngram-speculative round
+  if (!_ngram_spec.buf.empty()) {
+    llama_token tok = _ngram_spec.buf.front();
+    _ngram_spec.buf.erase(_ngram_spec.buf.begin());
+    return emit_token(iter, tok);
+  }
+
+  // the previous MTP round ended with an anchor that was returned but not decoded
   if (_mtp.has_pending) {
     _mtp.has_pending = false;
     llama_token nxt = LLAMA_TOKEN_NULL;
@@ -519,6 +542,27 @@ string Llama::next(LlamaIter &iter) {
     }
   }
 
+  // the previous ngram-spec round ended with an anchor that was returned but not decoded
+  if (_ngram_spec.has_pending) {
+    _ngram_spec.has_pending = false;
+    llama_token nxt = LLAMA_TOKEN_NULL;
+    if (_ngram_spec.enabled && ngram_spec_round(_ngram_spec.anchor, _ngram_spec.acc_tokens, nxt)) {
+      _ngram_spec.buf.insert(_ngram_spec.buf.end(), _ngram_spec.acc_tokens.begin(), _ngram_spec.acc_tokens.end());
+      _ngram_spec.buf.push_back(nxt);
+      _ngram_spec.anchor = nxt;
+      _ngram_spec.has_pending = true;
+      llama_token tok = _ngram_spec.buf.front();
+      _ngram_spec.buf.erase(_ngram_spec.buf.begin());
+      return emit_token(iter, tok);
+    }
+    // ngram-spec failed or got disabled: decode the anchor normally and carry on
+    if (!decode_anchor(_ngram_spec.anchor)) {
+      iter._has_next = false;
+      set_last_error("Failed to evaluate token during generation");
+      return "";
+    }
+  }
+
   llama_token tok = sample_next();
   if (llama_vocab_is_eog(_vocab, tok)) {
     iter._has_next = false;
@@ -526,9 +570,16 @@ string Llama::next(LlamaIter &iter) {
   }
 
   if (_mtp.enabled) {
-    // do NOT decode yet: the token heads the next verify batch
+    // do NOT decode yet: the token heads the next MTP verify batch
     _mtp.anchor = tok;
     _mtp.has_pending = true;
+    return emit_token(iter, tok);
+  }
+
+  if (_ngram_spec.enabled) {
+    // do NOT decode yet: the token heads the next ngram-spec verify batch
+    _ngram_spec.anchor = tok;
+    _ngram_spec.has_pending = true;
     return emit_token(iter, tok);
   }
 
