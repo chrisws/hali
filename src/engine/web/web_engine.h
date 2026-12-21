@@ -11,6 +11,7 @@
 // (OpenAI-compatible /v1/chat/completions) over HTTP.
 // No local model loading or tokenization is performed;
 // all inference happens on the remote server.
+
 #ifndef WEB_ENGINE_H
 #define WEB_ENGINE_H
 #include "engine.h"
@@ -18,6 +19,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+
 // ---------------------------------------------------------------------------
 // WebEngine - HTTP-based Engine implementation for remote endpoints
 // ---------------------------------------------------------------------------

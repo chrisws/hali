@@ -5,11 +5,13 @@
 // This program is distributed under the terms of the GPL v2.0
 // Download the GNU Public License (GPL) from www.gnu.org
 //
+
 #include "web_config.h"
 #include "util/json.h"
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+
 bool web_config_load(const std::string &json_path,
                      WebConfig &out,
                      std::string &err) {
@@ -54,6 +56,7 @@ bool web_config_load(const std::string &json_path,
   }
   return out.validate(err);
 }
+
 bool web_config_from_env(WebConfig &out, std::string &err) {
   const char *base_url = std::getenv("HALI_WEB_BASE_URL");
   const char *api_key  = std::getenv("HALI_WEB_API_KEY");

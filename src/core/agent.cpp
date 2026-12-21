@@ -25,25 +25,23 @@
 
 #include "agent.h"
 #include "agent_utils.h"
-#include "ui/audio.h"
 #include "config.h"
-#include "tools/file.h"
 #include "engine/basalt/basalt_config.h"
-#include "tools/model_scan.h"
-#include "ui/icon.h"
 #include "engine/engine.h"
 #include "engine/engine_factory.h"
-#include "util/logging.h"
+#include "tools/file.h"
+#include "tools/model_scan.h"
 #include "tools/planner.h"
-#include "util/string_utils.h"
-#include "ui/tui.h"
-#include "ui/theme.h"
 #include "tools/usage_log.h"
+#include "ui/audio.h"
+#include "ui/icon.h"
+#include "ui/theme.h"
+#include "ui/tui.h"
 #include "ui/webview.h"
+#include "util/logging.h"
+#include "util/string_utils.h"
 
 void Agent::apply_generation_params() const {
-  // engine_->add_stop("<|turn|>");
-  // engine_->add_stop("<|im_end|>");
   engine_->set_max_tokens(512000);
   engine_->set_temperature(cfg_.temperature_);
   engine_->set_top_k(cfg_.top_k_);

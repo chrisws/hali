@@ -10,12 +10,14 @@
 // Wraps libcurl to perform POST requests with streaming response
 // handling. Used by WebEngine to communicate with remote inference
 // endpoints (OpenAI-compatible /v1/chat/completions).
+
 #ifndef WEB_HTTP_H
 #define WEB_HTTP_H
 #include <curl/curl.h>
 #include <functional>
 #include <string>
 #include <vector>
+
 namespace webhttp {
 // Callback invoked for each SSE data line received during streaming.
 // The line content is the JSON payload (without "data: " prefix).
@@ -27,6 +29,7 @@ enum class SseEvent {
   Data,    // a data payload; `payload` receives the text after the "data:" field
   Done     // the "[DONE]" sentinel that ends the stream
 };
+
 // Parse one SSE line (already stripped of its trailing \r and \n).
 // Per the SSE spec the space after "data:" is optional, so both
 // "data: {...}" and "data:{...}" are accepted; a single leading space is
@@ -39,6 +42,7 @@ struct HttpResponse {
   std::string error;
   bool success() const { return status_code >= 200 && status_code < 300; }
 };
+
 // Perform a non-streaming HTTP POST. Returns the full response body.
 // `headers` is a list of "Key: Value" strings.
 HttpResponse post(const std::string &url,
