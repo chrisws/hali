@@ -103,6 +103,7 @@ void knowledge_test();
 void gui_test();
 void tui_progress_test();
 void llama_iter_test();
+void muse_filter_test();
 void line_edit_test();
 void run_pom_tests();
 void security_scan_test();
@@ -159,6 +160,7 @@ int main() {
   run_htp_test("tui_progress", tui_progress_test);
   run_htp_test("gui", gui_test);
   run_htp_test("llama_iter", llama_iter_test);
+  run_htp_test("muse_filter", muse_filter_test);
   run_htp_test("line_edit", line_edit_test);
   run_htp_test("pom", run_pom_tests);
   run_htp_test("security_scan", security_scan_test);

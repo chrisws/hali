@@ -27,6 +27,35 @@
 #include "sampling.h"
 
 // ---------------------------------------------------------------------------
+// Muse marker detection helpers (testable)
+
+static const char *MUSE_MARKERS[] = {"<|start|>", "<|message|>", "<|eom|>", "<|end|>"};
+static const int MUSE_NMARKERS = 4;
+
+size_t Llama::muse_find_marker_static(const string &buf) {
+  for (int i = 0; i < MUSE_NMARKERS; i++) {
+    size_t pos = buf.find(MUSE_MARKERS[i]);
+    if (pos != string::npos) {
+      return pos;
+    }
+  }
+  return string::npos;
+}
+
+bool Llama::muse_could_be_prefix_static(const string &buf) {
+  if (buf.empty()) {
+    return false;
+  }
+  for (int i = 0; i < MUSE_NMARKERS; i++) {
+    size_t mlen = strlen(MUSE_MARKERS[i]);
+    if (buf.size() <= mlen && buf == string(MUSE_MARKERS[i], buf.size())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
 // MTP detection & speculative context setup
 // ---------------------------------------------------------------------------
 void Llama::mtp_init(const LlamaLoad &load) {
@@ -785,8 +814,197 @@ string Llama::emit_token(LlamaIter &iter, llama_token tok) {
     mtp_rollback_unemitted(n_unemitted);
     _mtp.buf_clear();
     _mtp.has_pending = false;
+    _muse_state = MUSE_IDLE;
+    _muse_recipient.clear();
+    _muse_header_buf.clear();
+    _muse_detect_buf.clear();
     return "";
   }
+
+  // Muse output filter: parse <|start|>assistant to=ROLE<|message|>content<|eom|>
+  // blocks and suppress "self" (reasoning) blocks. Only "commentary" and "user"
+  // blocks are emitted to the UI.
+  if (_is_muse) {
+    iter._tokens_generated++;
+    char buf[512];
+    int n_piece = llama_token_to_piece(_vocab, tok, buf, sizeof(buf), 0, true);
+    string piece = (n_piece > 0) ? string(buf, n_piece) : "";
+
+    // Structural markers — suppress and transition state
+    if (piece == "<|start|>") {
+      if (log_is_enabled(LEVEL_DEBUG)) {
+        log_write(LEVEL_DEBUG, "muse", "IDLE->HEADER: <|start|>");
+      }
+      _muse_state = MUSE_HEADER;
+      _muse_recipient.clear();
+      _muse_header_buf.clear();
+      return "";
+    }
+    if (piece == "<|message|>") {
+      _muse_recipient = parse_muse_recipient(_muse_header_buf);
+      if (log_is_enabled(LEVEL_DEBUG)) {
+        log_write(LEVEL_DEBUG, "muse", "HEADER->CONTENT: <|message|> header='%s' recipient='%s'",
+                  _muse_header_buf.c_str(), _muse_recipient.c_str());
+      }
+      _muse_state = MUSE_CONTENT;
+      _muse_header_buf.clear();
+      return "";
+    }
+    if (piece == "<|eom|>" || piece == "<|end|>") {
+      if (log_is_enabled(LEVEL_DEBUG)) {
+        log_write(LEVEL_DEBUG, "muse", "CONTENT->IDLE: %s recipient='%s'", piece.c_str(), _muse_recipient.c_str());
+      }
+      _muse_state = MUSE_IDLE;
+      _muse_recipient.clear();
+      _muse_header_buf.clear();
+      return "";
+    }
+
+    // State-driven handling for non-marker tokens
+    if (_muse_state == MUSE_HEADER) {
+      if (n_piece > 0) {
+        _muse_header_buf.append(buf, n_piece);
+      }
+      // Scan for <|message|> which may be split across tokens
+      size_t mpos = _muse_header_buf.find("<|message|>");
+      if (mpos != string::npos) {
+        _muse_recipient = parse_muse_recipient(_muse_header_buf.substr(0, mpos));
+        if (log_is_enabled(LEVEL_DEBUG)) {
+          log_write(LEVEL_DEBUG, "muse", "HEADER->CONTENT (split): header='%s' recipient='%s' remainder='%s'",
+                    _muse_header_buf.substr(0, mpos).c_str(), _muse_recipient.c_str(),
+                    _muse_header_buf.substr(mpos + 12).c_str());
+        }
+        _muse_detect_buf = _muse_header_buf.substr(mpos + 12);
+        _muse_header_buf.clear();
+        _muse_state = MUSE_CONTENT;
+        if (_muse_recipient == "self") {
+          size_t ep = _muse_detect_buf.find("<|eom|>");
+          if (ep == string::npos) {
+            ep = _muse_detect_buf.find("<|end|>");
+          }
+          if (ep != string::npos) {
+            _muse_detect_buf.erase(0, ep + 8);
+            _muse_state = MUSE_IDLE;
+            _muse_recipient.clear();
+            return _muse_detect_buf;
+          }
+          return "";
+        }
+        size_t ep2 = _muse_detect_buf.find("<|eom|>");
+        if (ep2 == string::npos) {
+          ep2 = _muse_detect_buf.find("<|end|>");
+        }
+        if (ep2 != string::npos) {
+          string vis = _muse_detect_buf.substr(0, ep2);
+          _muse_detect_buf.erase(0, ep2 + 8);
+          _muse_state = MUSE_IDLE;
+          _muse_recipient.clear();
+          return vis;
+        }
+        string out = _muse_detect_buf;
+        _muse_detect_buf.clear();
+        return out;
+      }
+      return "";
+    }
+    if (_muse_state == MUSE_CONTENT) {
+      if (_muse_recipient == "self") {
+        // Still need to detect <|eom|>/<|end|> even in suppressed blocks
+        if (n_piece > 0) {
+          _muse_detect_buf.append(buf, n_piece);
+        }
+        size_t epos = _muse_detect_buf.find("<|eom|>");
+        if (epos == string::npos) {
+          epos = _muse_detect_buf.find("<|end|>");
+        }
+        if (epos != string::npos) {
+          if (log_is_enabled(LEVEL_DEBUG)) {
+            log_write(LEVEL_DEBUG, "muse", "CONTENT(self)->IDLE: end-marker found in detect_buf, suppressed %zu chars",
+                      epos);
+          }
+          _muse_detect_buf.erase(0, epos + 8);
+          _muse_state = MUSE_IDLE;
+          _muse_recipient.clear();
+          _muse_header_buf.clear();
+          // Emit any text after the marker
+          string rem = _muse_detect_buf;
+          _muse_detect_buf.clear();
+          return rem;
+        }
+        return "";
+      }
+      // Visible content: scan for end marker, emit the rest
+      if (n_piece > 0) {
+        _muse_detect_buf.append(buf, n_piece);
+      }
+      size_t epos2 = _muse_detect_buf.find("<|eom|>");
+      if (epos2 == string::npos) {
+        epos2 = _muse_detect_buf.find("<|end|>");
+      }
+      if (epos2 != string::npos) {
+        string visible = _muse_detect_buf.substr(0, epos2);
+        _muse_detect_buf.erase(0, epos2 + 8);
+        _muse_state = MUSE_IDLE;
+        _muse_recipient.clear();
+        _muse_header_buf.clear();
+        return visible;
+      }
+      // No end marker yet — flush what we have (it's all visible)
+      string out = _muse_detect_buf;
+      _muse_detect_buf.clear();
+      return out;
+    }
+    if (_muse_state == MUSE_IDLE) {
+      // Detection buffer: handles markers split across multiple tokens.
+      if (n_piece > 0) {
+        _muse_detect_buf.append(buf, n_piece);
+      }
+     size_t mpos = muse_find_marker_static(_muse_detect_buf);
+      if (mpos != string::npos) {
+        // Determine which marker was found
+        int mk_idx = -1;
+        for (int i = 0; i < MUSE_NMARKERS; i++) {
+          if (_muse_detect_buf.compare(mpos, strlen(MUSE_MARKERS[i]), MUSE_MARKERS[i]) == 0) {
+            mk_idx = i;
+            break;
+          }
+        }
+        string prefix = _muse_detect_buf.substr(0, mpos);
+        if (log_is_enabled(LEVEL_DEBUG)) {
+          log_write(LEVEL_DEBUG, "muse", "IDLE detect_buf: found '%s' at %zu, prefix='%s', buf_after='%s'",
+                    MUSE_MARKERS[mk_idx], mpos, prefix.c_str(),
+                    _muse_detect_buf.substr(mpos + strlen(MUSE_MARKERS[mk_idx])).c_str());
+        }
+        _muse_detect_buf.erase(0, mpos + strlen(MUSE_MARKERS[mk_idx]));
+        if (mk_idx == 0) {  // <|start|>
+          _muse_state = MUSE_HEADER;
+          _muse_recipient.clear();
+          _muse_header_buf = _muse_detect_buf;
+          _muse_detect_buf.clear();
+        } else if (mk_idx == 1) {  // <|message|>
+          _muse_recipient = parse_muse_recipient(_muse_header_buf);
+          if (log_is_enabled(LEVEL_DEBUG)) {
+            log_write(LEVEL_DEBUG, "muse", "IDLE->CONTENT (split <|message|>): header='%s' recipient='%s'",
+                      _muse_header_buf.c_str(), _muse_recipient.c_str());
+          }
+          _muse_state = MUSE_CONTENT;
+          _muse_header_buf.clear();
+        } else {  // <|eom|> or <|end|>
+          _muse_state = MUSE_IDLE;
+          _muse_recipient.clear();
+          _muse_header_buf.clear();
+        }
+        return prefix;
+      }
+     if (muse_could_be_prefix_static(_muse_detect_buf)) {
+        return "";  // keep buffering
+      }
+      string result = _muse_detect_buf;
+      _muse_detect_buf.clear();
+      return result;
+    }
+  }
+
   string result = token_to_string(iter, tok);
   if (!iter._has_next) {
     // Early termination (stop word / max tokens).

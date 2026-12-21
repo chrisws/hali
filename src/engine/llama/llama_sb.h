@@ -26,6 +26,7 @@ struct Llama;
 struct RagDB;
 struct RagSession;
 struct RagLibrary;
+struct common_chat_templates;
 
 using LlamaMemoryInfo = ModelMemoryInfo;
 using LlamaIter = ModelIter;
@@ -301,6 +302,16 @@ private:
   void dirty() {_sampler_dirty = true; }
   bool full_flush_except_system();
   bool make_space_for_tokens(int n_tokens);
+  string render_jinja_message(const string &role, const string &content);
+  string parse_muse_recipient(const string &header_text);
+
+public:
+  // Exposed for unit testing
+  static string parse_muse_recipient_static(const string &header_text);
+  static size_t muse_find_marker_static(const string &buf);
+  static bool muse_could_be_prefix_static(const string &buf);
+
+private:
   vector<llama_token> tokenize(const string &prompt);
   string token_to_string(LlamaIter &iter, llama_token tok) const;
   void set_last_error(const string &message);
@@ -336,10 +347,30 @@ private:
   int _n_system_tokens;
   int _tokens_physically_used;
   bool _is_gemma4;
+  bool _is_muse;
   bool _sampler_dirty;
   bool _can_shift;
   mutable bool _memory_flush;
   unsigned int _seed;
+
+  // Jinja chat template renderer from llama.cpp common/chat.cpp. Null when the
+  // model template cannot be parsed, in which case add_message falls back to the
+  // hand-rolled per-format renderers.
+  common_chat_templates *_tmpls;
+  // Role/content of every message handed to add_message, in order. Used as the
+  // "past" context so common_chat_format_single returns only the new delta.
+  vector<pair<string, string>> _history;
+
+  // Muse output filter state. Muse emits structured blocks like:
+  //   <|start|>assistant to=ROLE<|message|>content<|eom|>
+  // where ROLE is "self" (reasoning, suppress), "commentary" (keep), or
+  // "user" (keep, ends turn). The filter tracks which block we're in and
+  // suppresses "self" blocks.
+  enum MuseFilterState { MUSE_IDLE = 0, MUSE_HEADER = 1, MUSE_CONTENT = 2 };
+  MuseFilterState _muse_state = MUSE_IDLE;
+  string _muse_recipient;       // current block recipient: "self", "commentary", "user"
+  string _muse_header_buf;      // accumulated header text for parsing "to=ROLE"
+  string _muse_detect_buf;      // MUSE_IDLE: buffer for detecting split markers
 
   // MTP (Multi-Token Prediction) speculative decoding state
   MtpState _mtp;

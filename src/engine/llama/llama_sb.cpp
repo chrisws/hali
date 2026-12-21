@@ -20,6 +20,7 @@
 #include "gguf.h"
 #include "llama.h"
 #include "log.h"
+#include "chat.h"
 
 #include "llama_sb.h"
 #include "logging.h"
@@ -54,6 +55,7 @@ static void engine_log_capture(enum ggml_log_level level, const char *text,
   const std::string msg = text ? utils::trim(text) : std::string();
   log_write(LEVEL_ERROR, "llama", "LLAMA: %s", msg.c_str());
 }
+
 //
 // Install the log capture that is active before any Llama exists. Idempotent;
 // the Llama constructor layers its own callback on top of it and the destructor
@@ -109,10 +111,12 @@ Llama::Llama() :
   _n_system_tokens(0),
   _tokens_physically_used(0),
   _is_gemma4(false),
+  _is_muse(false),
   _sampler_dirty(false),
   _can_shift(false),
   _memory_flush(false),
-  _seed(LLAMA_DEFAULT_SEED) {
+  _seed(LLAMA_DEFAULT_SEED),
+  _tmpls(nullptr) {
   // Capture library logging before the backend registry is built: the first
   // ggml_backend_load_all() would otherwise print device info to stderr, over
   // whatever the UI happens to be drawing.
@@ -157,10 +161,16 @@ Llama::Llama(Llama &&other) noexcept
   , _n_system_tokens(other._n_system_tokens)
   , _tokens_physically_used(other._tokens_physically_used)
   , _is_gemma4(other._is_gemma4)
+  , _is_muse(other._is_muse)
   , _sampler_dirty(other._sampler_dirty)
   , _can_shift(other._can_shift)
   , _memory_flush(other._memory_flush)
   , _seed(other._seed)
+  , _tmpls(std::exchange(other._tmpls, nullptr))
+  , _history(std::move(other._history))
+  , _muse_state(other._muse_state)
+  , _muse_recipient(std::move(other._muse_recipient))
+  , _muse_header_buf(std::move(other._muse_header_buf))
   , _mtp(std::move(other._mtp)) {
 }
 
@@ -172,6 +182,10 @@ Llama::~Llama() {
   _mtp.spec_init.reset();
   if (_sampler) {
     llama_sampler_free(_sampler);
+  }
+  if (_tmpls) {
+    common_chat_templates_free(_tmpls);
+    _tmpls = nullptr;
   }
   if (_ctx) {
     llama_free(_ctx);
@@ -187,6 +201,7 @@ Llama::~Llama() {
 
 void Llama::reset() {
   _stop_sequences.clear();
+  _history.clear();
   _last_error.clear();
   _penalty_last_n = 64;
   _penalty_repeat = 1.1f;
@@ -206,6 +221,9 @@ void Llama::reset() {
   _mtp.rounds = 0;
   _mtp.drafted = 0;
   _mtp.accepted = 0;
+  _muse_state = MUSE_IDLE;
+  _muse_recipient.clear();
+  _muse_header_buf.clear();
   if (_ctx) {
     llama_memory_clear(llama_get_memory(_ctx), true);
   }
@@ -348,8 +366,19 @@ bool Llama::load_model(const LlamaLoad &load) {
       _mtp.n_batch = llama_n_batch(_ctx);
       _template = llama_model_chat_template(_model, nullptr);
       _is_gemma4 = (_template.find("<|turn>model") != string::npos);
+      _is_muse = (_template.find("<|start|>") != string::npos && _template.find("<|message|>") != string::npos);
+      // Prefer llama.cpp's own Jinja runtime: it renders the model's real template
+      // (escaping, recipients, eot/eom, generation prompt) instead of a hand-rolled
+      // approximation, and works for any template the runtime supports.
+      try {
+        _tmpls = common_chat_templates_init(_model, "").release();
+      } catch (const std::exception &e) {
+        log_write(LEVEL_INFO, "llama", "HALI: jinja template init failed: %s", e.what());
+        _tmpls = nullptr;
+      }
       _can_shift = llama_memory_can_shift(llama_get_memory(_ctx));
-      log_write(LEVEL_INFO, "llama", "HALI: can_shift=%d, is_gemma4=%d n_swa=%d", _can_shift, _is_gemma4, llama_model_n_swa(_model));
+      log_write(LEVEL_INFO, "llama", "HALI: can_shift=%d, is_gemma4=%d, is_muse=%d jinja=%d n_swa=%d",
+                _can_shift, _is_gemma4, _is_muse, _tmpls != nullptr, llama_model_n_swa(_model));
       mtp_init(load);
     }
   }
@@ -396,19 +425,21 @@ bool Llama::add_message(LlamaIter &iter, const string &role, const string &conte
   _last_error.clear();
   _mtp.buf_clear();
   _mtp.has_pending = false;
+  _muse_state = MUSE_IDLE;
+  _muse_recipient.clear();
+  _muse_header_buf.clear();
   if (_template.empty()) {
     set_last_error("Chat template availability test");
     return false;
   }
 
-  if (_is_gemma4) {
-    // see: https://ai.google.dev/gemma/docs/core/prompt-formatting-gemma4
-    string str;
-    if (role == "system") {
-      str = "<|turn>system\n<|think|>" + content + "<turn|>\n";
-    } else {
-      str = "<|turn>" + role + "\n" + content + "<turn|>\n";
-    }
+  // Jinja path: only for gemma4 and Muse, which need the full template runtime.
+  // Other models (Qwen, etc.) use llama_chat_apply_template directly.
+  const bool use_jinja = (_is_gemma4 || _is_muse) && _tmpls;
+
+  if (use_jinja) {
+    // Jinja path: render the model's real template, keep only the new delta.
+    string str = render_jinja_message(role, content);
     n = str.size();
     buf.assign(str.begin(), str.end());
     buf.push_back('\0');
@@ -453,6 +484,12 @@ bool Llama::add_message(LlamaIter &iter, const string &role, const string &conte
     return false;
   }
 
+  // record only after the delta is committed, so a failed decode cannot leave a
+  // history entry that the next delta computation would double-count
+  if ((_is_gemma4 || _is_muse) && _tmpls) {
+    _history.emplace_back(role, content);
+  }
+
   // handle encoder models
   if (llama_model_has_encoder(_model)) {
     // for example: T5, BART, and mBART.
@@ -482,6 +519,54 @@ bool Llama::add_message(LlamaIter &iter, const string &role, const string &conte
   iter._engine = this;
   iter._has_next = true;
   return true;
+}
+
+string Llama::render_jinja_message(const string &role, const string &content) {
+  // Render the model's real template with llama.cpp's Jinja runtime. The past
+  // messages give the renderer the context it needs to place this message
+  // correctly; the return value is only the new delta, which is what gets
+  // appended to the KV cache.
+  vector<common_chat_msg> past;
+  past.reserve(_history.size());
+  for (const auto &entry : _history) {
+    common_chat_msg msg;
+    msg.role = entry.first;
+    msg.content = entry.second;
+    past.push_back(std::move(msg));
+  }
+
+  common_chat_msg msg;
+  msg.role = role;
+  msg.content = content;
+
+  const bool add_ass = (role == "user" || role == "tool" || role == "tool_result");
+  try {
+    return common_chat_format_single(_tmpls, past, msg, add_ass, true);
+  } catch (const std::exception &e) {
+    log_write(LEVEL_INFO, "llama", "HALI: jinja render failed for role '%s': %s",
+              role.c_str(), e.what());
+    set_last_error("Chat template render");
+    return "";
+  }
+}
+
+string Llama::parse_muse_recipient(const string &header_text) {
+  return parse_muse_recipient_static(header_text);
+}
+
+string Llama::parse_muse_recipient_static(const string &header_text) {
+  // Parse "to=ROLE" from Muse header text like "assistant to=self" or "assistant to=commentary"
+  // Returns "self", "commentary", "user", or defaults to "user" if not found
+  size_t to_pos = header_text.find("to=");
+  if (to_pos == string::npos) {
+    return "user";  // default to visible
+  }
+  size_t start = to_pos + 3;
+  size_t end = header_text.find_first_of(" \t\n\r<|", start);
+  if (end == string::npos) {
+    end = header_text.size();
+  }
+  return header_text.substr(start, end - start);
 }
 
 string Llama::next(LlamaIter &iter) {
@@ -768,6 +853,17 @@ bool Llama::full_flush_except_system() {
   if (!ok) {
     set_last_error("Failed to flush memory past system tokens");
     return false;
+  }
+  // The cache no longer holds anything past the system prompt, so the renderer's
+  // "past" context must be truncated to match. Otherwise the next delta would be
+  // computed against messages that are no longer in the cache and would come out
+  // empty, silently dropping the user's message.
+  if (_tmpls) {
+    _history.erase(std::remove_if(_history.begin(), _history.end(),
+                                  [](const pair<string, string> &entry) {
+                                    return entry.first != "system";
+                                  }),
+                   _history.end());
   }
   return true;
 }

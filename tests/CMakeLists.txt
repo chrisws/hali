@@ -133,6 +133,7 @@ add_executable(hali_tests
   src/theme_test.cpp
   src/gui_test.cpp
   src/llama_iter_test.cpp
+  src/muse_filter_test.cpp
   src/line_edit_test.cpp
   src/test_stats_screen.cpp
   src/pom_test.cpp
