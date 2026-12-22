@@ -713,6 +713,43 @@ static void test_remote_save_roundtrip() {
   std::filesystem::remove_all(sandbox, ec);
   cout << "test_remote_save_roundtrip passed" << endl;
 }
+static void test_model_shards() {
+  // Test that model_shards_ is saved and loaded correctly
+  HaliConfig cfg;
+  cfg.model_path_ = "/tmp/model-00001-of-00002.gguf";
+  cfg.model_shards_ = {"/tmp/model-00002-of-00002.gguf"};
+
+  // Save to a temp file
+  std::string path = ".hali/test_shards.json";
+  std::error_code ec;
+  std::filesystem::create_directories(".hali", ec);
+  cfg.set_config(path);
+  cfg.save_settings();
+
+  // Load back
+  HaliConfig cfg2;
+  cfg2.set_config(path);
+  cfg2.load_settings();
+
+  assert(cfg2.model_path_ == "/tmp/model-00001-of-00002.gguf");
+  assert(cfg2.model_shards_.size() == 1);
+  assert(cfg2.model_shards_[0] == "/tmp/model-00002-of-00002.gguf");
+
+  // Test empty shards (no shards key in config)
+  HaliConfig cfg3;
+  cfg3.model_path_ = "/tmp/single.gguf";
+  cfg3.set_config(path);
+  cfg3.save_settings();
+
+  HaliConfig cfg4;
+  cfg4.set_config(path);
+  cfg4.load_settings();
+  assert(cfg4.model_shards_.empty());
+
+  std::filesystem::remove(path, ec);
+  cout << "test_model_shards passed" << endl;
+}
+
 void config_test() {
   cout << "=== Config Tests (plan 12) ===\n\n";
   test_session_key();
@@ -744,5 +781,6 @@ void config_test() {
   test_remote_load();
   test_remote_custom_paths();
   test_remote_save_roundtrip();
+  test_model_shards();
   cout << "\nAll config tests passed!\n" << endl;
 }
