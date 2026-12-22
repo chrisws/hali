@@ -1,6 +1,6 @@
-# Plan: Hali Strata Adaptor — Direct Binary Integration
+# Hali Strata Adaptor — Direct Binary Integration
 
-## Status: Investigating
+## Status: In Development
 
 ## Goal
 Get Hali's `src/engine/strata/` adaptor working with the pre-compiled Strata

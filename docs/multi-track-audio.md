@@ -1,4 +1,4 @@
-# Plan: Multi-Track Music Project
+# Multi-Track Music Project
 
 ## Overview
 Extend the existing single-track `TOOL:PLAY` into a multi-track project system with
@@ -270,17 +270,6 @@ Project: my_song  |  Tempo: 120 BPM  |  Tracks: 3
 - Waveform visualization
 - Multiple simultaneous projects
 - Effects (reverb, delay, distortion)
-
-</|think|>
-- User confirmed all suggestions
-- Need to write a formal plan file
-- Cover: data model, stereo backend, drum tokens, tool interface, config, implementation steps
-- Save to .hali/plans/
-</|think|>
-
-Let me write the formal plan.
-
-TOOL:WRITE .hali/plans/plan-multi-track.md # Plan: Multi-Track Music Project
 
 ## Overview
 Extend the existing single-track `TOOL:PLAY` into a multi-track project system with

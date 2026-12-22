@@ -1,4 +1,4 @@
-# Plan A: native Basalt connector at `src/engine/basalt/`
+# Native Basalt Connector at `src/engine/basalt/`
 
 Port the strata pipe+engine skeleton, swap in Basalt's own CPU-only
 tokenizer, then build the chat-template layer. No HTTP, no CUDA in Hali.
