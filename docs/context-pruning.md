@@ -1,0 +1,360 @@
+# Context Pruning
+
+> Source: `plans/14-context-pruning.md`
+
+## Context
+
+We already have a two-handler memory management system:
+
+1. **Happy flow** — `make_space_for_tokens()` performs a context shift:
+   keeps system tokens + the last half of the conversation, discards the
+   middle half. This is position-based, not importance-based.
+2. **OMG / escape hatch** — when even the context shift can't free enough
+   space, `make_space_for_tokens()` does a hard `llama_memory_clear(..., true)`,
+   sets `_memory_flush = true`, and the agent re-injects the system prompt
+   + `format_session_md()` as a session restart.
+
+This plan **improves the happy flow** so we hit the OMG path far less
+often. The OMG handler stays unchanged as the ultimate safety net.
+
+### What's wrong with the current happy flow
+
+- **Position-based, not importance-based.** The context shift discards the
+  *middle* of the conversation. A critical file read from turn 3 gets
+  thrown out while irrelevant chit-chat from turn 15 survives.
+- **No tool result compaction.** A 32 KB `TOOL:READ` stays in context
+  forever, consuming ~8K tokens of KV cache for the rest of the session.
+- **Binary.** Either the shift works or it doesn't. There's no gradual
+  degradation — it's all-or-nothing at the moment the KV cache is full.
+- **Reactive, not proactive.** Pruning only happens when `llama_decode`
+  returns 1 (KV full). By then we're already at the wall.
+
+### Dead code to remove
+
+`full_flush_except_system()` (declared in `llama_sb.h:360`, defined in
+`llama_sb.cpp:667`) is never called. Remove it.
+
+---
+
+## Goal
+
+- **Proactive pruning:** Trim old conversation content *before* KV hits
+  100%, not after.
+- **Tool result compaction:** Replace old tool results with compact
+  summaries after they are no longer needed.
+- **Sliding window:** Always keep the last N turns verbatim. Prune
+  oldest-first beyond that.
+- **Continuous SESSION.md:** Update SESSION.md after every turn so the
+  OMG handler always has a fresh recovery point.
+- **Keep the OMG handler unchanged.** It remains the safety net for
+  catastrophic cases.
+
+---
+
+## Architecture
+
+### Pruning levels (happy flow improvements)
+
+```
+Level 0: No pruning (KV < 60%)
+Level 1: Prune old tool results (KV 60-75%)
+Level 2: Summarize old turns (KV 75-85%)
+Level 3: Aggressive trim — keep only system + last N turns (KV 85-92%)
+Level 4: OMG — hard clear + SESSION.md (KV > 92%)  ← existing, unchanged
+```
+
+Each level is **monotonic**: once pruned, never un-pruned. The
+conversation only gets shorter.
+
+### How pruning works mechanically
+
+The llama.cpp API does not support editing a message in the middle of
+the conversation. Once tokens are decoded into the KV cache, they can't
+be replaced in-place.
+
+**Solution: soft restart.** When pruning fires:
+1. Collect all turns from `turn_history_`
+2. For old/prunable content, generate summaries
+3. Call `reset_conversation()` with a **reconstructed prompt**:
+   - System prompt
+   - All non-pruned turns, in order
+   - Pruned content replaced with summaries
+4. The KV cache is rebuilt from the compacted conversation
+
+This is the same mechanism as the existing OMG recovery
+(`reset_conversation(system_prompt + format_session_md(...))`), but
+triggered proactively and with a much more complete reconstruction.
+
+### New data: turn metadata
+
+```cpp
+// in agent.h
+struct TurnRecord {
+  int         turn_number;
+  std::string role;           // "user", "assistant", "tool_result"
+  std::string tool_name;      // "TOOL:READ", "TOOL:BUILD", etc.
+  size_t      approx_tokens;  // estimated: content.size() / 4
+  bool        pruned;
+  std::string summary;        // compact replacement (set when pruned)
+};
+```
+
+The `Agent` maintains `std::vector<TurnRecord> turn_history_` as the
+pruning index.
+
+---
+
+## Phase 1: Turn History Tracking
+
+### What to track
+
+Every call to `llama_->add_message()` in `Agent` is tagged with a
+`TurnRecord`:
+
+| Call site | Role | Tool name |
+|---|---|---|
+| `reset_conversation()` | system | — |
+| `run_turn()` → `add_message("user", ...)` | user | — |
+| `invoke_tool()` → `add_message("tool_result", ...)` | tool_result | parsed |
+| `notify()` → `add_message("user", ...)` | user | — |
+
+### Implementation
+
+In `agent.h`, add to `Agent`:
+```cpp
+std::vector<TurnRecord> turn_history_;
+int pruned_level_ = 0;
+int last_prune_turn_ = 0;
+```
+
+In `agent.cpp`, record turns at each `add_message` call site.
+
+`estimate_tokens()` heuristic: `content.size() / 4`.
+
+### Files to modify
+- `src/core/agent.h` — add `TurnRecord` struct, `turn_history_`, `pruned_level_`
+- `src/core/agent.cpp` — record turns at each `add_message` call site
+
+### Also in this phase
+- **Remove `full_flush_except_system()`** from `llama_sb.h` and
+  `llama_sb.cpp` (dead code).
+
+---
+
+## Phase 2: Tool Result Compaction (Level 1)
+
+### Strategy
+
+After a tool result is **more than N turns old** (default: 5), replace
+it with a compact summary.
+
+### Summary format (generated by parsing, not by the model)
+
+```
+[PRUNED TOOL:READ src/agent.cpp]
+  Read 42 lines. 12,340 bytes.
+[PRUNED TOOL:SEARCH "restart" src/agent.cpp]
+  Found 8 matches. Key lines: 307, 317.
+[PRUNED TOOL:BUILD]
+  Build succeeded. 3 warnings.
+[PRUNED TOOL:PATCH src/agent.cpp]
+  Patch applied.
+```
+
+Errors are kept verbatim (never pruned).
+
+### Implementation
+
+```cpp
+std::string summarize_tool_result(const std::string &tool_name,
+                                   const std::string &result);
+```
+
+When Level 1 fires:
+1. Scan `turn_history_` for tool results older than N turns
+2. Generate summaries
+3. Reconstruct conversation with pruned tool results replaced
+4. `reset_conversation(reconstructed)`
+
+### Cooldown
+At most once per 10 turns (`last_prune_turn_`).
+
+### Files to modify
+- `src/core/agent.h` — add `prune_old_tool_results()`, `summarize_tool_result()`
+- `src/core/agent.cpp` — implement
+
+---
+
+## Phase 3: Turn Summarisation (Level 2)
+
+### Strategy
+
+When KV > 75%, summarise old **assistant** turns. The last N turns
+(default: 5) are kept verbatim. Older assistant turns are replaced with
+a 1-2 line summary (first 2-3 sentences of the response).
+
+### What is NOT summarised
+- User messages (short, contain task intent)
+- System prompt
+- Last N turns
+- Errors
+
+### Implementation
+Same soft-restart mechanism as Phase 2.
+
+### Files to modify
+- `src/core/agent.h` — add `summarize_old_turns()`
+- `src/core/agent.cpp` — implement
+
+---
+
+## Phase 4: Aggressive Trim (Level 3)
+
+### Strategy
+
+When KV > 85%, keep only:
+- System prompt
+- Last N turns (default: 3) verbatim
+- SESSION.md summary injected as context
+
+### Implementation
+```cpp
+void Agent::aggressive_trim() {
+  auto session_md = read_file("SESSION.md");
+  auto recent = last 3 turns from turn_history_;
+  auto reconstructed = system_prompt + session_md + recent;
+  reset_conversation(reconstructed);
+}
+```
+
+### Files to modify
+- `src/core/agent.h` — add `aggressive_trim()`
+- `src/core/agent.cpp` — implement
+
+---
+
+## Phase 5: Continuous SESSION.md
+
+### Strategy
+
+Update SESSION.md **after every turn** so the OMG handler always has a
+fresh recovery point.
+
+### New SESSION.md format
+
+```markdown
+# Session State Snapshot
+**Timestamp:** 2026-01-15 14:32:07
+**Turn:** 23
+**KV Usage:** 72.3%
+**Prune Level:** 1
+
+## Current Task
+Implement the patch to agent.cpp restart() function
+
+## Files Modified This Session
+- src/agent.cpp (patch: restart function)
+
+## Pending Actions
+- Build the project
+- Run tests
+
+## Last Output
+Patch applied to agent.cpp. Build succeeded.
+```
+
+### New data
+
+```cpp
+struct SessionState {
+  std::string current_task;
+  std::vector<std::string> files_modified;
+  std::vector<std::string> pending_actions;
+  std::string last_output;
+};
+```
+
+Updated incrementally:
+- `files_modified` — appended on successful `TOOL:WRITE`/`PATCH`/`APPEND`
+- `pending_actions` — from the planner
+- `last_output` — last assistant response (truncated to 500 chars)
+
+### Files to modify
+- `src/core/agent.h` — add `SessionState`, `update_session_md()`
+- `src/core/agent.cpp` — call `update_session_md()` at end of `run_turn()`
+
+---
+
+## Phase 6: Integration
+
+### Pruning entry point
+
+`prune_context()` called at the **start of each `run_turn()`**:
+
+```cpp
+void Agent::prune_context() {
+  float kv_pct = llama_->memory_kv_percent();
+  if (kv_pct < 0.60f) return;
+  if (turn_number_ - last_prune_turn_ < PRUNE_COOLDOWN) return;
+
+  if (kv_pct >= 0.85f) { aggressive_trim(); last_prune_turn_ = turn_number_; return; }
+  if (kv_pct >= 0.75f) { summarize_old_turns(); last_prune_turn_ = turn_number_; return; }
+  if (kv_pct >= 0.60f) { prune_old_tool_results(); last_prune_turn_ = turn_number_; return; }
+}
+```
+
+### OMG handler stays unchanged
+
+The existing `make_space_for_tokens()` → hard clear → `_memory_flush` →
+agent re-injects system + SESSION.md path is **not modified**. It remains
+the safety net for when even Level 3 pruning can't save us (e.g. a single
+turn injects 50K tokens).
+
+### Config parameters
+
+```cpp
+int  prune_tool_result_age   = 5;
+int  prune_keep_recent_turns = 5;
+int  prune_aggressive_turns  = 3;
+int  prune_cooldown          = 10;
+bool prune_enabled           = true;
+```
+
+### Files to modify
+- `src/core/config.h` / `src/core/config.cpp` — add pruning params
+- `src/core/agent.cpp` — integrate `prune_context()` at start of `run_turn()`
+
+---
+
+## Phase 7: Testing
+
+### Unit tests — `tests/test-pruning.cpp`
+
+| # | Test | Verifies |
+|---|---|---|
+| 1 | Turn history tracking | 10 messages → 10 `TurnRecord` entries |
+| 2 | Token estimation | 4000-char string → ~1000 tokens |
+| 3 | Tool result summary | `TOOL:READ` result → compact summary |
+| 4 | Error preservation | Error results never pruned |
+| 5 | Prune level monotonicity | Level only increases, never decreases |
+| 6 | Cooldown enforcement | Second prune within 10 turns is skipped |
+| 7 | Sliding window | Last N turns always kept verbatim |
+| 8 | SESSION.md update | After each turn, SESSION.md exists and is current |
+| 9 | Aggressive trim | KV > 85% → only system + last 3 turns remain |
+| 10 | OMG fallback | Single 50K-token turn → hard clear still works |
+
+---
+
+## Migration / Rollout
+
+1. **Phase 1 first** — turn tracking + dead code removal. No behaviour
+   change, just instrumentation.
+2. **Phase 2** — tool result compaction. Biggest win for least risk.
+3. **Phases 3-4** — turn summarisation + aggressive trim.
+4. **Phase 5** — continuous SESSION.md.
+5. **Phase 6** — wire it all together with config.
+6. **Phase 7** — tests throughout.
+
+Each phase is independently shippable. The system degrades gracefully:
+if pruning is disabled (`prune_enabled = false`), we fall back to the
+current happy-flow + OMG behaviour with zero changes.

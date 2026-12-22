@@ -260,7 +260,19 @@ cmake --build build-tests -j
 ctest --test-dir build-tests
 ```
 
-### llama.cpp backend selection
+### Engine backends
+
+Hali supports three inference backends, selected at runtime via the engine factory:
+
+| Backend | Description |
+| --- | --- |
+| **llama** (default) | Local inference via llama.cpp. Supports CPU, CUDA, and MTP speculative decoding. |
+| **web** | Remote inference via an OpenAI-compatible HTTP API (e.g. a local llama.cpp server, vLLM, or a cloud endpoint). |
+| **basalt** | Remote inference via the Basalt connector protocol. |
+
+The default `create_engine()` always returns a llama engine. The web and basalt engines are constructed with their respective config structs (`WebConfig`, `BasaltConfig`) when the user selects a remote backend.
+
+### llama.cpp compute backend
 
 Within the llama engine, the compute backend is selected separately:
 
@@ -337,13 +349,26 @@ hali/
 │   │   ├── knowledge.cpp/.h    # KnowledgeManager: embedding model, RAG query, index load/build, tracking
 │   │   ├── zim.cpp             # ZIM build pipeline: extraction, chunking, embedding, case-insensitive resolution
 │   │   └── run_allowed.h       # persistent user-approved TOOL:RUN allowlist
-│   ├── model/              # inference engine abstraction + backends
+│   ├── engine/             # inference engine abstraction + backends
 │   │   ├── engine.h/.cpp         # Engine base class, ModelIter, ModelLoad, ModelMemoryInfo
-│   │   ├── engine_factory.h/.cpp # create_engine() factory (selects backend at runtime)
-│   │   ├── llama_sb.cpp/.h     # Llama : Engine (llama.cpp concrete implementation)
-│   │   ├── llama_sb_mtp.cpp    # MTP speculative decoding
-│   │   ├── llama_sb_suffix.cpp/.h # n-gram SuffixDrafter
-│   │   ├── llama_sb_rag.cpp/.h # RAG session, chunker, indexer
+│   │   ├── engine_factory.h/.cpp # create_engine() / create_web_engine() / create_basalt_engine()
+│   │   ├── rag.h                 # RAG session, chunker, indexer (shared)
+│   │   ├── llama/                # llama.cpp backend
+│   │   │   ├── llama_sb.cpp/.h       # Llama : Engine (llama.cpp concrete implementation)
+│   │   │   ├── llama_sb_mtp.cpp      # MTP speculative decoding
+│   │   │   ├── llama_sb_suffix.cpp/.h # n-gram SuffixDrafter
+│   │   │   └── llama_sb_rag.cpp/.h   # RAG session implementation
+│   │   ├── basalt/             # Basalt connector backend (remote inference)
+│   │   │   ├── basalt_engine.cpp/.h  # BasaltEngine : Engine
+│   │   │   ├── basalt_config.cpp/.h  # connection + model config
+│   │   │   ├── basalt_pipe.cpp/.h    # streaming pipe / response handling
+│   │   │   ├── basalt_chat_template.cpp/.h # chat template rendering
+│   │   │   ├── basalt_tokenizer.cpp/.h # token counting
+│   │   │   └── basalt_stop_matcher.h # stop-sequence matching
+│   │   └── web/                # WebEngine backend (OpenAI-compatible HTTP)
+│   │       ├── web_engine.cpp/.h     # WebEngine : Engine
+│   │       ├── web_config.cpp/.h     # endpoint + auth config
+│   │       └── web_http.cpp/.h       # HTTP client (libcurl)
 │   ├── tools/              # tool implementations
 │   │   ├── audit.cpp/.h        # /audit codebase scanner, false-positive tracking
 │   │   ├── build.cpp/.h        # TOOL:BUILD (CMake/Gradle/Maven/Python auto-detect)
@@ -385,9 +410,22 @@ hali/
 │       ├── string_utils.cpp/.h # Unicode-aware string helpers
 │       └── utf8.h              # UTF-8 utilities
 ├── tests/                  # unit tests, CTest-driven
+│   ├── CMakeLists.txt
+│   └── src/
+│       ├── main.cpp            # test runner entry point
+│       ├── core/               # agent, config, knowledge, ZIM tests
+│       ├── engine/             # engine backend tests
+│       │   ├── rag_test.cpp
+│       │   ├── llama/          # llama iter, MTP, suffix drafter tests
+│       │   ├── basalt/         # basalt config, pipe, chat template, stop matcher tests
+│       │   └── web/            # web config, engine, HTTP tests
+│       ├── tools/              # file, build, audit, git, line-edit, MCP, etc.
+│       ├── ui/                 # audio, graph, input, TUI, theme tests
+│       └── util/               # string utils, logging, SHA-1, UTF-8 tests
 ├── yyjson/                 # vendored JSON library
 ├── engine/                 # inference engine submodules
 │   ├── llama.cpp/          # llama.cpp submodule
+│   └── basalt/             # Basalt connector submodule
 ```
 
 ## Apps
