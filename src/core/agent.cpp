@@ -84,6 +84,7 @@ bool Agent::setup_model() {
 
   ModelLoad load;
   load.model_path = cfg_.model_path_;
+  load.model_shards = cfg_.model_shards_;
   load.n_ctx = cfg_.n_ctx_;
   load.n_batch = cfg_.n_batch_;
   load.n_ubatch = cfg_.n_ubatch_;
@@ -753,14 +754,13 @@ bool Agent::run_turn(const std::string &user_message) {
       // no session key — check for malformed function-tag tool call
       auto correction = detect_malformed_tool_call(buffer, cfg_.session_key_);
       if (!correction.empty()) {
-        log_write(LEVEL_WARNING, "agent",
-                  "malformed tool call detected, requesting correction");
+        log_write(LEVEL_WARNING, "agent", "malformed tool call detected, requesting correction");
         turn_tokens += iter_->_tokens_generated;
-        std::string content = std::string("HALI_TOOL_RESULT: ") + correction
-          + memory_info_status();
+        std::string content = std::string("HALI_TOOL_RESULT: ") + correction + memory_info_status();
         if (!engine_->add_message(*iter_, "tool_result", content)) {
-          tui_.append_line(ICON_ERR + "failed to inject correction: "
-            + engine_->last_error());
+          tui_.append_line(ICON_ERR + "failed to inject correction: " + engine_->last_error());
+        } else {
+          tui_.append_line(ICON_ERR + "malformed tool call: " + buffer);
         }
         buffer.clear();
         thinker.set_mode(ThinkParser::Init);

@@ -527,6 +527,7 @@ bool preflight(HaliConfig &cfg, std::string *error) {
   auto engine = create_engine();
   ModelLoad load;
   load.model_path = cfg.model_path_;
+  load.model_shards = cfg.model_shards_;
   load.n_ctx = cfg.n_ctx_;
   load.n_batch = cfg.n_batch_;
   load.n_ubatch = cfg.n_ubatch_;

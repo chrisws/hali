@@ -56,6 +56,7 @@ struct ModelMemoryInfo {
 
 struct ModelLoad {
   string model_path;
+  vector<string> model_shards;
   int n_ctx;
   int n_batch;
   int n_ubatch;

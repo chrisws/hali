@@ -156,6 +156,13 @@ void HaliConfig::load_settings() {
   auto model = root.get_child("model");
   if (model.is_object()) {
     model.get_str("path", model_path_);
+    std::vector<json::JsonValue> shards;
+    if (model.get_array("shards", shards)) {
+      model_shards_.clear();
+      for (const auto &s : shards) {
+        model_shards_.emplace_back(s.get_str());
+      }
+    }
     std::string kv_preset;
     model.get_str("kv_cache_preset", kv_preset);
     kv_preset_ = to_kv_preset(kv_preset);
@@ -810,6 +817,9 @@ std::string HaliConfig::introspect() const {
   // model
   auto model = root.get_child("model");
   model.set_str("path", model_path_);
+  if (!model_shards_.empty()) {
+    model.set_arr("shards", model_shards_);
+  }
   model.set_str("kv_cache_preset", kv_preset_to_string());
   model.set_int("n_ctx", n_ctx_);
   model.set_int("n_batch", n_batch_);

@@ -14,6 +14,7 @@
 #include <chrono>
 #include <algorithm>
 #include <sstream>
+#include <filesystem>
 
 #include "ggml-cuda.h"
 #include "ggml-backend.h"
@@ -282,7 +283,34 @@ bool Llama::load_model(const LlamaLoad &load) {
   _last_error.clear();
   _log_level = load.log_level;
   _n_gpu_layers = load.n_gpu_layers;
-  _model = llama_model_load_from_file(load.model_path.c_str(), mparams);
+
+  if (!load.model_shards.empty()) {
+    // Multi-shard load: build a vector of all paths (primary + shards)
+    vector<string> all_paths;
+    all_paths.push_back(load.model_path);
+    for (const auto &s : load.model_shards) {
+      all_paths.push_back(s);
+    }
+    // Validate all shard files exist
+    for (const auto &p : all_paths) {
+      std::error_code ec;
+      if (!std::filesystem::exists(p, ec) || ec) {
+        set_last_error("Shard file not found: " + p);
+        return false;
+      }
+    }
+    vector<const char *> cpaths;
+    cpaths.reserve(all_paths.size());
+    for (const auto &p : all_paths) {
+      cpaths.push_back(p.c_str());
+    }
+    log_write(LEVEL_INFO, "llama", "HALI: loading %zu shard(s): %s",
+              all_paths.size(), load.model_path.c_str());
+    _model = llama_model_load_from_splits(cpaths.data(), cpaths.size(), mparams);
+  } else {
+    _model = llama_model_load_from_file(load.model_path.c_str(), mparams);
+  }
+
   if (!_model) {
     set_last_error("Load model");
   } else {

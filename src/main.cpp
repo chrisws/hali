@@ -75,6 +75,8 @@ static CliArgs parse_args(int argc, char **argv, HaliConfig &cfg, mcp::Client &m
     std::string a = argv[i];
     if (a == "-m" || a == "--model") {
       cfg.model_path_ = resolve_path(take_next(a.c_str()));
+    } else if (a == "--shard" || a == "--ple") {
+      cfg.model_shards_.emplace_back(resolve_path(take_next(a.c_str())));
     } else if (a == "-e" || a == "--embed") {
       cfg.embed_path_ = resolve_path(take_next(a.c_str()));
     } else if (a == "-g" || a == "--gpu-layers") {
