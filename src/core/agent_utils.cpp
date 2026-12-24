@@ -891,6 +891,13 @@ ReplaceArgs parse_replace_args(const std::string &arg2) {
   } else {
     r.replace_str = rest;
   }
+  // Strip matching quotes from replace string (consistent with find string)
+  if (r.replace_str.size() >= 2) {
+    char q = r.replace_str[0];
+    if ((q == '"' || q == '\'') && r.replace_str.back() == q) {
+      r.replace_str = r.replace_str.substr(1, r.replace_str.size() - 2);
+    }
+  }
   return r;
 }
 

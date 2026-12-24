@@ -233,6 +233,49 @@ static void test_parse_replace_args_quoted_no_pipe_after() {
   assert(r.replace_str.empty());
 }
 
+//
+// Quoted replace string tests (quotes stripped consistently)
+//
+
+static void test_parse_replace_args_quoted_both_double() {
+  auto r = parse_replace_args("\"old\"|\"new\"");
+  assert(r.find_str == "old");
+  assert(r.replace_str == "new");
+  assert(r.all == false);
+  assert(r.count == false);
+}
+
+static void test_parse_replace_args_quoted_both_single() {
+  auto r = parse_replace_args("'old'|'new'");
+  assert(r.find_str == "old");
+  assert(r.replace_str == "new");
+}
+
+static void test_parse_replace_args_quoted_find_unquoted_replace() {
+  auto r = parse_replace_args("\"old\"|new");
+  assert(r.find_str == "old");
+  assert(r.replace_str == "new");
+}
+
+static void test_parse_replace_args_quoted_replace_empty() {
+  auto r = parse_replace_args("\"old\"|\"\"");
+  assert(r.find_str == "old");
+  assert(r.replace_str.empty());
+}
+
+static void test_parse_replace_args_quoted_replace_with_flags() {
+  auto r = parse_replace_args("\"old\"|\"new\" --all");
+  assert(r.find_str == "old");
+  assert(r.replace_str == "new");
+  assert(r.all == true);
+}
+
+static void test_parse_replace_args_unquoted_find_quoted_replace() {
+  auto r = parse_replace_args("old|\"new\"");
+  assert(r.find_str == "old");
+  assert(r.replace_str == "new");
+}
+
 static void test_replace_quoted_pipe_in_find() {
   setup_sandbox();
   write_test_file(SANDBOX + "/test.txt", "start <|think|> end\n");
@@ -272,6 +315,38 @@ static void test_replace_quoted_pipe_count() {
   teardown_sandbox();
 }
 
+//
+// Regression: quoted find + quoted replace should not double quotes
+//
+
+static void test_replace_quoted_both_no_double_quotes() {
+  setup_sandbox();
+  // File contains a C++-style quoted string
+  write_test_file(SANDBOX + "/test.txt", "const char *name = \"j2ee_webxml\";\n");
+
+  string result = tool_replace(SANDBOX, "test.txt", "\"j2ee_webxml\"|\"wiring_webxml\"");
+  assert(result.find("OK") == 0);
+  assert(result.find("1 occurrence") != string::npos);
+
+  string content = read_test_file(SANDBOX + "/test.txt");
+  // Should be "wiring_webxml" NOT ""wiring_webxml""
+  assert(content == "const char *name = \"wiring_webxml\";\n");
+  teardown_sandbox();
+}
+
+static void test_replace_quoted_both_all() {
+  setup_sandbox();
+  write_test_file(SANDBOX + "/test.txt", "\"foo\" and \"bar\" and \"foo\"\n");
+
+  string result = tool_replace(SANDBOX, "test.txt", "\"foo\"|\"baz\" --all");
+  assert(result.find("OK") == 0);
+  assert(result.find("2 occurrence") != string::npos);
+
+  string content = read_test_file(SANDBOX + "/test.txt");
+  assert(content == "\"baz\" and \"bar\" and \"baz\"\n");
+  teardown_sandbox();
+}
+
 void replace_test() {
   cout << "=== Running TOOL:REPLACE Unit Tests ===\n\n";
 
@@ -286,6 +361,12 @@ void replace_test() {
   RUN_TEST(test_parse_replace_args_quoted_pipe_in_replace);
   RUN_TEST(test_parse_replace_args_quoted_empty_find);
   RUN_TEST(test_parse_replace_args_quoted_no_pipe_after);
+  RUN_TEST(test_parse_replace_args_quoted_both_double);
+  RUN_TEST(test_parse_replace_args_quoted_both_single);
+  RUN_TEST(test_parse_replace_args_quoted_find_unquoted_replace);
+  RUN_TEST(test_parse_replace_args_quoted_replace_empty);
+  RUN_TEST(test_parse_replace_args_quoted_replace_with_flags);
+  RUN_TEST(test_parse_replace_args_unquoted_find_quoted_replace);
   RUN_TEST(test_replace_single_occurrence);
   RUN_TEST(test_replace_all_occurrences);
   RUN_TEST(test_replace_count_only);
@@ -298,6 +379,8 @@ void replace_test() {
   RUN_TEST(test_replace_quoted_pipe_in_find);
   RUN_TEST(test_replace_quoted_pipe_all);
   RUN_TEST(test_replace_quoted_pipe_count);
+  RUN_TEST(test_replace_quoted_both_no_double_quotes);
+  RUN_TEST(test_replace_quoted_both_all);
 
   cout << "\n=== All TOOL:REPLACE tests completed ===\n";
 }
