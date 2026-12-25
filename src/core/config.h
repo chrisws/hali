@@ -12,10 +12,11 @@
 #include <string>
 #include <vector>
 #include <filesystem>
+
 #include "engine.h"
+#include "engine/basalt/basalt_config.h"
 #include "run_allowed.h"
 #include "web/web_config.h"
-#include "engine/basalt/basalt_config.h"
 
 namespace fs = std::filesystem;
 
@@ -194,6 +195,7 @@ private:
   static std::string prompt_interaction();
   std::string prompt_identity() const;
   std::string prompt_core() const;
+  std::string prompt_tool_protocol() const;
   std::string prompt_project_context() const;
   std::string prompt_audio() const;
   std::string prompt_web() const;

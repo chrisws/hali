@@ -1491,6 +1491,17 @@ static void test_extract_tool_call_multiple_calls() {
 
   cout << "test_extract_tool_call_multiple_calls passed" << endl;
 }
+static void test_extract_tool_call_content_with_marker() {
+  const std::string em = "\nHALI_END" "_TOOL";
+  std::string buf = "e1ea922dTOOL:WRITE f.txt\nline1" + em + "\nline2" + em;
+  std::string result = extract_tool_call(buf);
+  assert(result.find("line1") != std::string::npos);
+  assert(result.find("line2") != std::string::npos);
+  assert(result.find("TOOL:WRITE") != std::string::npos);
+  buf = "e1ea922dTOOL:LIST" + em + "e1ea922dTOOL:READ f.txt" + em;
+  assert(extract_tool_call(buf) == "e1ea922dTOOL:READ f.txt");
+  cout << "test_extract_tool_call_content_with_marker passed" << endl;
+}
 
 static void test_extract_tool_call_edge_cases() {
   // HALI_END_TOOL at the very start (no tool call before it)
@@ -2063,6 +2074,7 @@ void agent_utils_test() {
   RUN_TEST(test_extract_tool_call_basic);
   RUN_TEST(test_extract_tool_call_trailing_content);
   RUN_TEST(test_extract_tool_call_multiple_calls);
+  RUN_TEST(test_extract_tool_call_content_with_marker);
   RUN_TEST(test_extract_tool_call_edge_cases);
   RUN_TEST(test_strip_function_close);
   RUN_TEST(test_strip_gt_remnant);

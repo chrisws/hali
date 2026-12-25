@@ -291,11 +291,16 @@ std::string extract_tool_call(const std::string &buffer) {
       }
     }
     // If tool itself contains HALI_END_TOOL, the model emitted multiple calls —
-    // extract only the last one
+    // extract only the last one. We check the suffix (after the inner marker)
+    // for a TOOL: prefix: if present, it's a new call; if absent, the marker
+    // is embedded content (e.g. inside a WRITE payload).
     if (const auto inner = tool.rfind(END_TOOL); inner != std::string::npos) {
-      log_write(LEVEL_WARNING, "agent",
-                "multiple tool calls detected in buffer — using last call only");
-      tool = tool.substr(inner + END_TOOL.length());
+      const auto suffix = tool.substr(inner + END_TOOL.length());
+      if (suffix.find("TOOL:") != std::string::npos) {
+        log_write(LEVEL_WARNING, "agent",
+                  "multiple tool calls detected in buffer — using last call only");
+        tool = tool.substr(inner + END_TOOL.length());
+      }
     }
   } else {
     tool = buffer;

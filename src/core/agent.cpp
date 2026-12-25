@@ -754,6 +754,20 @@ bool Agent::run_turn(const std::string &user_message) {
       // no session key — check for malformed function-tag tool call
       auto correction = detect_malformed_tool_call(buffer, cfg_.session_key_);
       if (!correction.empty()) {
+        // Attempt auto-repair: sanitize and prepend session key
+        std::string repaired = buffer;
+        ToolCallSanitizer::sanitize(repaired);
+        if (!repaired.empty() && repaired.find("TOOL:") != std::string::npos) {
+          repaired = cfg_.session_key_ + repaired;
+          log_write(LEVEL_INFO, "agent", "auto-repaired malformed tool call");
+          turn_tokens += iter_->_tokens_generated;
+          auto tool_pos = repaired.find("TOOL:");
+          invoke_tool(utils::trim(repaired.substr(tool_pos)), "TOOL_RESULT: {}");
+          buffer.clear();
+          thinker.set_mode(ThinkParser::Init);
+          continue;
+        }
+        // Auto-repair failed — request correction from model
         log_write(LEVEL_WARNING, "agent", "malformed tool call detected, requesting correction");
         turn_tokens += iter_->_tokens_generated;
         std::string content = std::string("HALI_TOOL_RESULT: ") + correction + memory_info_status();

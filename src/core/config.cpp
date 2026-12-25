@@ -17,10 +17,10 @@
 #include <random>
 
 #include "config.h"
-#include "util/json.h"
-#include "util/project.h"
 #include "gpu_info.h"
 #include "tools/build.h"
+#include "util/json.h"
+#include "util/project.h"
 
 static const std::vector<std::string> ALLOWED_TOOLS = {};
 
@@ -450,6 +450,38 @@ std::string HaliConfig::prompt_knowledge() const {
   return p;
 }
 
+std::string HaliConfig::prompt_tool_protocol() const {
+  return
+    "## Tool Protocol\n"
+    "Emit ONE tool call at a time, immediately followed by HALI_END_TOOL.\n"
+    "Prefix every tool call with the session key: " + session_key_ + "\n"
+    "Do NOT add any commentary, explanation, or text between the tool call and HALI_END_TOOL.\n"
+    "HALI_END_TOOL must be the last token on its line — nothing may follow it.\n"
+    "Do NOT begin a new tool call on or after the HALI_END_TOOL line.\n"
+    "Do NOT wrap tool calls in <function=...> tags. The format is exactly: "
+    + session_key_ + "TOOL:NAME args\n"
+    "The host executes the tool and returns HALI_TOOL_RESULT: <value>.\n"
+    "Wait for the result before continuing.\n"
+    "After receiving HALI_TOOL_RESULT you may explain what you did.\n\n"
+    "Examples:\n\n"
+    + session_key_ + "TOOL:LIST\n"
+    "HALI_END_TOOL\n\n"
+    + session_key_ + "TOOL:READ readme.txt\n"
+    "HALI_END_TOOL\n\n"
+    + session_key_ + "TOOL:WRITE index.html <!DOCTYPE html><html>...</html>\n"
+    "HALI_END_TOOL\n\n"
+
+    "### The session key is mandatory\n"
+    "EVERY tool call MUST begin with the session key. A call that omits it is\n"
+    "never executed - it is echoed as plain text and you receive no result.\n"
+    "Correct:   " + session_key_ + "TOOL:READ src/main.cpp\n"
+    "Wrong:     TOOL:READ src/main.cpp              (no session key - silently dropped)\n"
+    "Wrong:     XML-wrapped function call           (not supported)\n"
+    "Before emitting a call, verify it starts with the session key and that\n"
+    "HALI_END_TOOL is on the following line. If not, do not emit it.\n\n"
+    "IMPORTANT: Never use XML or function-call tags. The session key + tool name is the ONLY valid format.\n\n";
+}
+
 std::string HaliConfig::prompt_rag() const {
   return
     "  TOOL:RAG    <query>        query the RAG index for additional context\n"
@@ -485,36 +517,10 @@ std::string HaliConfig::prompt_core() const {
     "## Execution Model\n"
     "- Single-threaded: Only ONE tool call can be active at a time\n"
     "- Sequential execution: Wait for HALI_TOOL_RESULT before issuing next tool\n"
-    "- No parallel tool calls or batched requests\n\n"
+    "- No parallel tool calls or batched requests\n\n";
 
-    "## Tool Protocol\n"
-    "Emit ONE tool call at a time, immediately followed by HALI_END_TOOL.\n"
-    "Prefix every tool call with the session key: " + session_key_ + "\n"
-    "Do NOT add any commentary, explanation, or text between the tool call and HALI_END_TOOL.\n"
-    "HALI_END_TOOL must be the last token on its line — nothing may follow it.\n"
-    "Do NOT begin a new tool call on or after the HALI_END_TOOL line.\n"
-    "Do NOT wrap tool calls in <function=...> tags. The format is exactly: "
-    + session_key_ + "TOOL:NAME args\n"
-    "The host executes the tool and returns HALI_TOOL_RESULT: <value>.\n"
-    "Wait for the result before continuing.\n"
-    "After receiving HALI_TOOL_RESULT you may explain what you did.\n\n"
-    "Examples:\n\n"
-    + session_key_ + "TOOL:LIST\n"
-    "HALI_END_TOOL\n\n"
-    + session_key_ + "TOOL:READ readme.txt\n"
-    "HALI_END_TOOL\n\n"
-    + session_key_ + "TOOL:WRITE index.html <!DOCTYPE html><html>...</html>\n"
-    "HALI_END_TOOL\n\n"
-
-
-    "### The session key is mandatory\n"
-    "EVERY tool call MUST begin with the session key. A call that omits it is\n"
-    "never executed - it is echoed as plain text and you receive no result.\n"
-    "Correct:   " + session_key_ + "TOOL:READ src/main.cpp\n"
-    "Wrong:     TOOL:READ src/main.cpp              (no session key - silently dropped)\n"
-    "Wrong:     XML-wrapped function call           (not supported)\n"
-    "Before emitting a call, verify it starts with the session key and that\n"
-    "HALI_END_TOOL is on the following line. If not, do not emit it.\n\n"
+  p += prompt_tool_protocol();
+  p +=
     "## Available Tools\n"
     "  TOOL:LIST   [dir] [flags]  list files (default: sandbox root)\n"
     "                             flags: --long --sort=name|size|time --all --max=<n>\n"
